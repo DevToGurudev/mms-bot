@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 	_ "time/tzdata" // zones must work on a bare server without /usr/share/zoneinfo
 
 	"github.com/go-telegram/bot"
@@ -36,6 +37,33 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	// One check on startup and then hourly: the reminder has no clock of its
+	// own and compares dates, so hourly polling is all the precision it needs.
+	go func() {
+		runInactivityCheck := func() {
+			checkCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			defer cancel()
+			err := CheckInactivity(checkCtx, application.client, time.Now(), func(ctx context.Context, chatID int64, text string) error {
+				_, sendErr := telegram.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: text})
+				return sendErr
+			})
+			if err != nil {
+				log.Printf("inactivity check: %v", err)
+			}
+		}
+		runInactivityCheck()
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				runInactivityCheck()
+			}
+		}
+	}()
 
 	log.Printf("mms-bot started, tz default %s", cfg.DefaultTZ)
 	telegram.Start(ctx)

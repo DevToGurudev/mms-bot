@@ -16,22 +16,29 @@ import (
 // audience is one sanga and Telegram has no per-user language setting we
 // could rely on.
 const (
-	msgStartNoLink     = "Чтобы подключить аккаунт, откройте портал, страницу «Мой профиль» и нажмите «Подключить Telegram» — бот получит одноразовую ссылку."
-	msgConflict        = "Этот Telegram уже привязан к другому аккаунту. Сначала отвяжите его командой /unlink под текущим аккаунтом."
-	msgBadCode         = "Код недействителен или истёк. Получите новый на странице «Мой профиль» на портале."
-	msgTzFooter        = "Часовой пояс: %s — /tz, если он не ваш."
-	msgUnlinked        = "Telegram отвязан. Чтобы подключить снова, получите ссылку на портале, страница «Мой профиль»."
-	msgNoLink          = "Этот Telegram ещё не привязан. Получите ссылку на портале, страница «Мой профиль»."
-	msgNothingToUnlink = "Нечего отвязывать: этот Telegram не привязан."
-	msgTzAsk           = "Часовой пояс: %s\nВыберите другой или отправьте /tz <зона>, например /tz Asia/Dubai."
-	msgTzSaved         = "Часовой пояс: %s"
-	msgTzInvalid       = "Неизвестный часовой пояс. Пример: /tz Asia/Dubai. Значение не изменено."
-	msgPBUnavailable   = "PocketBase сейчас недоступен — ничего не сохранено. Повторите позже."
-	msgPickField       = "Выберите поле на карточке — /today."
-	msgCancelled       = "Отменено."
-	msgAskValue        = "%s: отправьте значение."
-	msgSavedValue      = "✅ %s %s"
-	msgStaleButton     = "Кнопка устарела — откройте /today."
+	msgStartNoLink        = "Чтобы подключить аккаунт, откройте портал, страницу «Мой профиль» и нажмите «Подключить Telegram» — бот получит одноразовую ссылку."
+	msgConflict           = "Этот Telegram уже привязан к другому аккаунту. Сначала отвяжите его командой /unlink под текущим аккаунтом."
+	msgBadCode            = "Код недействителен или истёк. Получите новый на странице «Мой профиль» на портале."
+	msgTzFooter           = "Часовой пояс: %s — /tz, если он не ваш."
+	msgUnlinked           = "Telegram отвязан. Чтобы подключить снова, получите ссылку на портале, страница «Мой профиль»."
+	msgNoLink             = "Этот Telegram ещё не привязан. Получите ссылку на портале, страница «Мой профиль»."
+	msgNothingToUnlink    = "Нечего отвязывать: этот Telegram не привязан."
+	msgTzAsk              = "Часовой пояс: %s\nВыберите другой или отправьте /tz <зона>, например /tz Asia/Dubai."
+	msgTzSaved            = "Часовой пояс: %s"
+	msgTzInvalid          = "Неизвестный часовой пояс. Пример: /tz Asia/Dubai. Значение не изменено."
+	msgPBUnavailable      = "PocketBase сейчас недоступен — ничего не сохранено. Повторите позже."
+	msgPickField          = "Выберите поле на карточке — /today."
+	msgCancelled          = "Отменено."
+	msgAskValue           = "%s: отправьте значение."
+	msgSavedValue         = "✅ %s %s"
+	msgStaleButton        = "Кнопка устарела — откройте /today."
+	msgInactivity         = "Давно не заполняли садхану. Карточка дня — /today."
+	msgSettings           = "Настройки:\nЧасовой пояс: %s — /tz\nНапоминание: %s — /inactivity <число>"
+	msgInactivityDays     = "%d дн. без записи"
+	msgInactivityOff      = "выключено"
+	msgInactivitySaved    = "Напоминание: %d дн. без записи."
+	msgInactivityUsag     = "Укажите число дней от 0 до 365: /inactivity 7. 0 — выключить."
+	msgInactivityDisabled = "Напоминание выключено."
 )
 
 // tzChoices are the buttons /tz offers; any other IANA zone can be typed.
@@ -235,6 +242,55 @@ func (a *app) onTZCallback(ctx context.Context, b *bot.Bot, update *models.Updat
 			log.Printf("edit tz message: %v", err)
 		}
 	}
+}
+
+func (a *app) onSettings(ctx context.Context, b *bot.Bot, update *models.Update) {
+	msg := update.Message
+	if msg == nil {
+		return
+	}
+	chatID := msg.Chat.ID
+	link := a.linkOf(ctx, b, chatID, msg.From)
+	if link == nil {
+		return
+	}
+	days := msgInactivityOff
+	if link.InactivityDays > 0 {
+		days = fmt.Sprintf(msgInactivityDays, link.InactivityDays)
+	}
+	a.send(ctx, b, chatID, fmt.Sprintf(msgSettings, a.zoneName(link), days), nil)
+}
+
+func (a *app) onInactivity(ctx context.Context, b *bot.Bot, update *models.Update) {
+	msg := update.Message
+	if msg == nil {
+		return
+	}
+	chatID := msg.Chat.ID
+	link := a.linkOf(ctx, b, chatID, msg.From)
+	if link == nil {
+		return
+	}
+	args := commandArgs(msg)
+	if len(args) == 0 {
+		a.send(ctx, b, chatID, msgInactivityUsag, nil)
+		return
+	}
+	days, ok := ParseInactivityDays(args[0])
+	if !ok {
+		a.send(ctx, b, chatID, msgInactivityUsag, nil)
+		return
+	}
+	if err := a.client.UpdateLink(ctx, link.ID, map[string]any{"inactivity_days": days}); err != nil {
+		log.Printf("update inactivity_days: %v", err)
+		a.send(ctx, b, chatID, msgPBUnavailable, nil)
+		return
+	}
+	if days == 0 {
+		a.send(ctx, b, chatID, msgInactivityDisabled, nil)
+		return
+	}
+	a.send(ctx, b, chatID, fmt.Sprintf(msgInactivitySaved, days), nil)
 }
 
 func (a *app) onUnlink(ctx context.Context, b *bot.Bot, update *models.Update) {
@@ -501,5 +557,7 @@ func register(b *bot.Bot, a *app) {
 	b.RegisterHandler(bot.HandlerTypeMessageText, "today", bot.MatchTypeCommandStartOnly, a.onToday)
 	b.RegisterHandler(bot.HandlerTypeMessageText, "yesterday", bot.MatchTypeCommandStartOnly, a.onYesterday)
 	b.RegisterHandler(bot.HandlerTypeMessageText, "tz", bot.MatchTypeCommandStartOnly, a.onTZ)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "settings", bot.MatchTypeCommandStartOnly, a.onSettings)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "inactivity", bot.MatchTypeCommandStartOnly, a.onInactivity)
 	b.RegisterHandler(bot.HandlerTypeMessageText, "unlink", bot.MatchTypeCommandStartOnly, a.onUnlink)
 }
