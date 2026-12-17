@@ -19,7 +19,7 @@ const (
 	msgStartNoLink     = "Чтобы подключить аккаунт, откройте портал, страницу «Мой профиль» и нажмите «Подключить Telegram» — бот получит одноразовую ссылку."
 	msgConflict        = "Этот Telegram уже привязан к другому аккаунту. Сначала отвяжите его командой /unlink под текущим аккаунтом."
 	msgBadCode         = "Код недействителен или истёк. Получите новый на странице «Мой профиль» на портале."
-	msgLinked          = "Готово: Telegram привязан к вашей учётной записи.\nЧасовой пояс: %s — /tz, если он не ваш.\nКарточка дня — /today."
+	msgTzFooter        = "Часовой пояс: %s — /tz, если он не ваш."
 	msgUnlinked        = "Telegram отвязан. Чтобы подключить снова, получите ссылку на портале, страница «Мой профиль»."
 	msgNoLink          = "Этот Telegram ещё не привязан. Получите ссылку на портале, страница «Мой профиль»."
 	msgNothingToUnlink = "Нечего отвязывать: этот Telegram не привязан."
@@ -27,7 +27,11 @@ const (
 	msgTzSaved         = "Часовой пояс: %s"
 	msgTzInvalid       = "Неизвестный часовой пояс. Пример: /tz Asia/Dubai. Значение не изменено."
 	msgPBUnavailable   = "PocketBase сейчас недоступен — ничего не сохранено. Повторите позже."
-	msgUnknown         = "Не понял. /today — карточка дня, /settings — настройки."
+	msgPickField       = "Выберите поле на карточке — /today."
+	msgCancelled       = "Отменено."
+	msgAskValue        = "%s: отправьте значение."
+	msgSavedValue      = "✅ %s %s"
+	msgStaleButton     = "Кнопка устарела — откройте /today."
 )
 
 // tzChoices are the buttons /tz offers; any other IANA zone can be typed.
@@ -36,8 +40,9 @@ var tzChoices = []string{"Europe/Moscow", "Asia/Kolkata", "UTC"}
 // app carries what every handler needs. The Telegram client itself arrives as
 // a handler argument, so tests never build a bot.
 type app struct {
-	cfg    Config
-	client *Client
+	cfg     Config
+	client  *Client
+	pending *PendingStore
 }
 
 // telegramID is the string form stored in telegram_links.telegram_id.
@@ -127,7 +132,10 @@ func (a *app) onStart(ctx context.Context, b *bot.Bot, update *models.Update) {
 		a.send(ctx, b, chatID, msgStartNoLink, nil)
 		return
 	}
-	a.send(ctx, b, chatID, fmt.Sprintf(msgLinked, a.zoneName(link)), nil)
+	// The first card doubles as the "connected" confirmation: it carries the
+	// timezone line, because the bot cannot know the person's zone.
+	today := LocalDate(time.Now(), ZoneOf(link.Tz, a.cfg.DefaultTZ))
+	a.showCard(ctx, b, chatID, link, today, fmt.Sprintf(msgTzFooter, a.zoneName(link)))
 }
 
 // zoneName is the zone shown to the person; a broken stored value falls back
@@ -248,19 +256,250 @@ func (a *app) onUnlink(ctx context.Context, b *bot.Bot, update *models.Update) {
 	a.send(ctx, b, chatID, msgUnlinked, nil)
 }
 
-// onDefault is the last handler: text that matched no command and no pending
-// field. The bot never guesses which metric was meant.
-func (a *app) onDefault(ctx context.Context, b *bot.Bot, update *models.Update) {
-	if update.Message == nil {
+// showCard renders the day into its card message: edits the current card when
+// it already shows this date, otherwise sends a new one and remembers its id.
+// The remembered id+date in telegram_links is what lets the card be updated
+// in place after every saved field.
+func (a *app) showCard(ctx context.Context, b *bot.Bot, chatID int64, link *Link, dateISO, footer string) {
+	values, err := a.client.ReadDay(ctx, link.User, dateISO)
+	if err != nil {
+		log.Printf("read day %s: %v", dateISO, err)
+		a.send(ctx, b, chatID, msgPBUnavailable, nil)
 		return
 	}
-	a.send(ctx, b, update.Message.Chat.ID, msgUnknown, nil)
+	day, err := ParseISODate(dateISO)
+	if err != nil {
+		log.Printf("bad card date %q: %v", dateISO, err)
+		a.send(ctx, b, chatID, msgPBUnavailable, nil)
+		return
+	}
+	text := RenderCard(day, values)
+	if footer != "" {
+		text += "\n\n" + footer
+	}
+	markup := CardKeyboard(dateISO)
+
+	if link.CardMessageID != "" && link.CardDate == dateISO {
+		if messageID, convErr := strconv.Atoi(link.CardMessageID); convErr == nil {
+			if _, editErr := b.EditMessageText(ctx, &bot.EditMessageTextParams{
+				ChatID:      chatID,
+				MessageID:   messageID,
+				Text:        text,
+				ReplyMarkup: markup,
+			}); editErr == nil {
+				return
+			} else {
+				log.Printf("edit card %d: %v", messageID, editErr)
+			}
+		}
+	}
+
+	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID:      chatID,
+		Text:        text,
+		ReplyMarkup: markup,
+	})
+	if err != nil {
+		log.Printf("send card: %v", err)
+		return
+	}
+	link.CardMessageID = strconv.Itoa(sent.ID)
+	link.CardDate = dateISO
+	if err := a.client.UpdateLink(ctx, link.ID, map[string]any{
+		"card_message_id": link.CardMessageID,
+		"card_date":       link.CardDate,
+	}); err != nil {
+		log.Printf("save card id: %v", err)
+	}
+}
+
+// refreshCard edits the card in place after a field was saved, when the card
+// on screen is the day that was just written.
+func (a *app) refreshCard(ctx context.Context, b *bot.Bot, chatID int64, link *Link, dateISO string) {
+	if link.CardMessageID == "" || link.CardDate != dateISO {
+		return
+	}
+	values, err := a.client.ReadDay(ctx, link.User, dateISO)
+	if err != nil {
+		log.Printf("refresh card: %v", err)
+		return
+	}
+	day, err := ParseISODate(dateISO)
+	if err != nil {
+		return
+	}
+	messageID, err := strconv.Atoi(link.CardMessageID)
+	if err != nil {
+		return
+	}
+	if _, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{
+		ChatID:      chatID,
+		MessageID:   messageID,
+		Text:        RenderCard(day, values),
+		ReplyMarkup: CardKeyboard(dateISO),
+	}); err != nil {
+		log.Printf("refresh card %d: %v", messageID, err)
+	}
+}
+
+func (a *app) onToday(ctx context.Context, b *bot.Bot, update *models.Update) {
+	a.cardForDay(ctx, b, update, 0)
+}
+
+func (a *app) onYesterday(ctx context.Context, b *bot.Bot, update *models.Update) {
+	a.cardForDay(ctx, b, update, -1)
+}
+
+// cardForDay shows today (shift 0) or yesterday (shift -1) in the person's
+// own zone. Yesterday is computed as a calendar shift, never by subtracting
+// a number of hours, so DST transitions cannot move the date.
+func (a *app) cardForDay(ctx context.Context, b *bot.Bot, update *models.Update, shift int) {
+	msg := update.Message
+	if msg == nil {
+		return
+	}
+	chatID := msg.Chat.ID
+	link := a.linkOf(ctx, b, chatID, msg.From)
+	if link == nil {
+		return
+	}
+	today := LocalDate(time.Now(), ZoneOf(link.Tz, a.cfg.DefaultTZ))
+	dateISO := today
+	if shift != 0 {
+		shifted, err := ShiftDays(today, shift)
+		if err != nil {
+			log.Printf("shift date: %v", err)
+			a.send(ctx, b, chatID, msgPBUnavailable, nil)
+			return
+		}
+		dateISO = shifted
+	}
+	a.showCard(ctx, b, chatID, link, dateISO, "")
+}
+
+// onField handles a field button from the day card: it remembers the field
+// and the date, then asks for the value.
+func (a *app) onField(ctx context.Context, b *bot.Bot, update *models.Update) {
+	query := update.CallbackQuery
+	if query == nil {
+		return
+	}
+	answer := &bot.AnswerCallbackQueryParams{CallbackQueryID: query.ID}
+	defer func() {
+		if _, err := b.AnswerCallbackQuery(ctx, answer); err != nil {
+			log.Printf("answer callback: %v", err)
+		}
+	}()
+
+	parts := strings.SplitN(query.Data, ":", 3)
+	if len(parts) != 3 {
+		answer.Text = msgStaleButton
+		return
+	}
+	metric, dateISO := parts[1], parts[2]
+	if !isMetric(metric) {
+		answer.Text = msgStaleButton
+		return
+	}
+	if _, err := ParseISODate(dateISO); err != nil {
+		answer.Text = msgStaleButton
+		return
+	}
+	link, err := a.client.FindLinkByTelegramID(ctx, telegramID(&query.From))
+	if err != nil {
+		log.Printf("find link for callback: %v", err)
+		answer.Text = msgPBUnavailable
+		return
+	}
+	if link == nil {
+		answer.Text = msgNoLink
+		return
+	}
+	if query.Message.Message == nil {
+		return
+	}
+	chatID := query.Message.Message.Chat.ID
+	a.pending.Set(chatID, Pending{Metric: metric, Date: dateISO, Expires: time.Now().Add(PendingTTL)})
+	answer.Text = fmt.Sprintf("Поле «%s»", Labels[metric])
+	a.send(ctx, b, chatID, fmt.Sprintf(msgAskValue, Labels[metric]), CancelKeyboard())
+}
+
+// onCancel drops the pending field from the cancel button.
+func (a *app) onCancel(ctx context.Context, b *bot.Bot, update *models.Update) {
+	query := update.CallbackQuery
+	if query == nil {
+		return
+	}
+	answer := &bot.AnswerCallbackQueryParams{CallbackQueryID: query.ID, Text: msgCancelled}
+	defer func() {
+		if _, err := b.AnswerCallbackQuery(ctx, answer); err != nil {
+			log.Printf("answer callback: %v", err)
+		}
+	}()
+	if query.Message.Message == nil {
+		return
+	}
+	chatID := query.Message.Message.Chat.ID
+	a.pending.Clear(chatID)
+	if _, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{
+		ChatID:    chatID,
+		MessageID: query.Message.Message.ID,
+		Text:      msgCancelled,
+	}); err != nil {
+		log.Printf("edit cancel message: %v", err)
+	}
+}
+
+// onDefault receives every text that matched no command: the value for the
+// pending field, or a hint. It never guesses which field the person meant.
+func (a *app) onDefault(ctx context.Context, b *bot.Bot, update *models.Update) {
+	msg := update.Message
+	if msg == nil {
+		return
+	}
+	chatID := msg.Chat.ID
+	link, err := a.client.FindLinkByTelegramID(ctx, telegramID(msg.From))
+	if err != nil {
+		log.Printf("find link: %v", err)
+		a.send(ctx, b, chatID, msgPBUnavailable, nil)
+		return
+	}
+	if link == nil {
+		a.send(ctx, b, chatID, msgNoLink, nil)
+		return
+	}
+
+	pending, ok := a.pending.Take(chatID, time.Now())
+	if !ok {
+		a.send(ctx, b, chatID, msgPickField, nil)
+		return
+	}
+	plan := PlanText(&pending, msg.Text)
+	switch plan.Kind {
+	case PlanInvalid:
+		// The field stays pending: the next message is another attempt.
+		a.pending.Set(chatID, pending)
+		a.send(ctx, b, chatID, plan.Error, nil)
+	case PlanValue:
+		if err := a.client.SaveDay(ctx, link.User, plan.Date, plan.Metric, plan.Value); err != nil {
+			log.Printf("save day %s %s: %v", plan.Date, plan.Metric, err)
+			// Nothing was written; keep the question open for a retry.
+			a.pending.Set(chatID, pending)
+			a.send(ctx, b, chatID, msgPBUnavailable, nil)
+			return
+		}
+		a.pending.Clear(chatID)
+		a.refreshCard(ctx, b, chatID, link, plan.Date)
+		a.send(ctx, b, chatID, fmt.Sprintf(msgSavedValue, Labels[plan.Metric], plan.Value), nil)
+	}
 }
 
 // register wires every handler. Commands use MatchTypeCommandStartOnly so a
 // word that merely contains "/start" does not trigger them.
 func register(b *bot.Bot, a *app) {
 	b.RegisterHandler(bot.HandlerTypeMessageText, "start", bot.MatchTypeCommandStartOnly, a.onStart)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "today", bot.MatchTypeCommandStartOnly, a.onToday)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "yesterday", bot.MatchTypeCommandStartOnly, a.onYesterday)
 	b.RegisterHandler(bot.HandlerTypeMessageText, "tz", bot.MatchTypeCommandStartOnly, a.onTZ)
 	b.RegisterHandler(bot.HandlerTypeMessageText, "unlink", bot.MatchTypeCommandStartOnly, a.onUnlink)
 }

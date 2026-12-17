@@ -18,15 +18,16 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
-	application := &app{cfg: cfg, client: NewClient(cfg, nil)}
+	application := &app{cfg: cfg, client: NewClient(cfg, nil), pending: NewPendingStore()}
 
 	telegram, err := bot.New(cfg.BotToken,
-		// Text that matched no command goes to the pending-field handler; in
-		// this build it answers with a hint instead of guessing a metric.
+		// Text that matched no command goes to the pending-field handler.
 		bot.WithDefaultHandler(application.onDefault),
 		// Callback prefixes are registered up front; each handler answers its
 		// own query (Telegram retries unanswered callbacks).
 		bot.WithCallbackQueryDataHandler("tz:", bot.MatchTypePrefix, application.onTZCallback),
+		bot.WithCallbackQueryDataHandler("f:", bot.MatchTypePrefix, application.onField),
+		bot.WithCallbackQueryDataHandler("x", bot.MatchTypeExact, application.onCancel),
 	)
 	if err != nil {
 		log.Fatalf("telegram: %v", err)

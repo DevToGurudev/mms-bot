@@ -58,6 +58,20 @@ func ParseZone(raw string) (string, error) {
 	return loc.String(), nil
 }
 
+// ZoneOf resolves a stored zone name with a fallback. A broken stored value
+// must never crash a handler or silently shift dates to UTC.
+func ZoneOf(name, fallback string) *time.Location {
+	for _, candidate := range []string{name, fallback} {
+		if candidate == "" {
+			continue
+		}
+		if loc, err := time.LoadLocation(candidate); err == nil {
+			return loc
+		}
+	}
+	return time.UTC
+}
+
 // ShiftDays moves an ISO date by n days and returns it in the same format.
 func ShiftDays(date string, n int) (string, error) {
 	day, err := ParseISODate(date)

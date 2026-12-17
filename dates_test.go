@@ -33,6 +33,15 @@ func TestParseISODateRejectsGarbage(t *testing.T) {
 	}
 }
 
+func TestZoneOfFallsBack(t *testing.T) {
+	if got := ZoneOf("Mars/Olympus", "Europe/Moscow").String(); got != "Europe/Moscow" {
+		t.Errorf("fallback zone = %q", got)
+	}
+	if got := ZoneOf("Asia/Kolkata", "Europe/Moscow").String(); got != "Asia/Kolkata" {
+		t.Errorf("stored zone = %q", got)
+	}
+}
+
 func TestShiftDaysCrossesMonths(t *testing.T) {
 	got, err := ShiftDays("2026-12-01", -1)
 	if err != nil {
