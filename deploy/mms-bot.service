@@ -1,0 +1,17 @@
+[Unit]
+Description=MMS Telegram sadhana bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/mms-bot
+EnvironmentFile=/opt/mms-bot/.env
+ExecStart=/opt/mms-bot/mms-bot
+Restart=always
+RestartSec=5
+User=deploy
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -38,5 +38,44 @@ make run
 
 ```bash
 make test     # go test ./...
+make vet      # go vet ./...
 make fmt      # gofmt
 ```
+
+## Деплой
+
+Бот живёт на том же VPS, что и PocketBase: `/opt/mms-bot` (владелец `deploy`),
+systemd-юнит `deploy/mms-bot.service` работает под `deploy`, база PocketBase —
+по loopback `http://127.0.0.1:8090`. Секреты — в `/opt/mms-bot/.env` (права
+`600`), а не в юните.
+
+Первичная настройка сервера (один раз, нужен sudo пользователя):
+
+```bash
+scp deploy/mms-bot.service deploy@46.29.161.180:/tmp/mms-bot.service
+ssh deploy@46.29.161.180 'sudo mkdir -p /opt/mms-bot && sudo chown deploy:deploy /opt/mms-bot'
+ssh deploy@46.29.161.180 'sudo install -m 644 /tmp/mms-bot.service /etc/systemd/system/mms-bot.service && sudo systemctl daemon-reload'
+ssh deploy@46.29.161.180 'echo "deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart mms-bot, /usr/bin/systemctl status mms-bot, /usr/bin/journalctl -u mms-bot *" | sudo tee /etc/sudoers.d/mms-bot && sudo chmod 440 /etc/sudoers.d/mms-bot && sudo visudo -c'
+```
+
+`.env` на сервере (ключи как в `.env.example`; креды PocketBase можно взять из
+`/opt/mms-back/.env`):
+
+```bash
+ssh deploy@46.29.161.180 'umask 077; { grep -E "^(PB_SUPER_EMAIL|PB_SUPER_PASS)=" /opt/mms-back/.env; printf "PB_URL=http://127.0.0.1:8090\nDEFAULT_TZ=Europe/Moscow\nBOT_TOKEN=\n"; } > /opt/mms-bot/.env && chmod 600 /opt/mms-bot/.env'
+ssh -t deploy@46.29.161.180 'nano /opt/mms-bot/.env'   # вписать BOT_TOKEN
+```
+
+Дальше:
+
+```bash
+make deploy
+ssh deploy@46.29.161.180 'sudo systemctl enable --now mms-bot'
+ssh deploy@46.29.161.180 'sudo -n systemctl status mms-bot --no-pager | head -8'
+ssh deploy@46.29.161.180 'sudo -n journalctl -u mms-bot -n 20 --no-pager'
+```
+
+`make deploy` собирает статический бинарь под `linux/amd64`, кладёт его в
+`/opt/mms-bot`, обновляет копию юнита в `/tmp` и перезапускает сервис.
+Юнит ставится вручную один раз — прав на `/etc/systemd/system` у
+деплоя нет.
