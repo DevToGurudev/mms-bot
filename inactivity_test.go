@@ -140,3 +140,41 @@ func TestLinkedDateUsesParticipantZone(t *testing.T) {
 		t.Errorf("fallback linkedDate = %q", got)
 	}
 }
+
+func TestCheckInactivityRecordsAttemptWhenSendFails(t *testing.T) {
+	var patched map[string]any
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/collections/_superusers/auth-with-password", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 200, map[string]string{"token": "super-token"})
+	})
+	mux.HandleFunc("/api/collections/telegram_links/records", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 200, map[string]any{"page": 1, "items": []map[string]any{{
+			"id": "l1", "user": "u1", "telegram_id": "777", "tz": "Europe/Moscow",
+			"inactivity_days": 7, "last_inactivity_ping": "", "created": "2026-12-01 10:00:00.000Z",
+		}}})
+	})
+	mux.HandleFunc("/api/collections/telegram_links/records/l1", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if err := json.Unmarshal(body, &patched); err != nil {
+			t.Errorf("decode patch: %v", err)
+		}
+		writeJSON(t, w, 200, map[string]any{"id": "l1"})
+	})
+	mux.HandleFunc("/api/collections/sadhana/records", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 200, map[string]any{"page": 1, "items": []any{}})
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client := NewClient(Config{PBURL: server.URL, SuperEmail: "root@test.local", SuperPass: "secret", DefaultTZ: "Europe/Moscow"}, server.Client())
+
+	send := func(context.Context, int64, string) error {
+		return io.ErrUnexpectedEOF
+	}
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	if err := CheckInactivity(context.Background(), client, now, send); err != nil {
+		t.Fatalf("CheckInactivity: %v", err)
+	}
+	if got, _ := patched["last_inactivity_ping"].(string); got != "2026-12-08" {
+		t.Errorf("last_inactivity_ping = %q, want 2026-12-08 even after a failed send", got)
+	}
+}

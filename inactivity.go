@@ -121,8 +121,9 @@ func CheckInactivity(ctx context.Context, c *Client, now time.Time, send func(ct
 			continue
 		}
 		if err := send(ctx, chatID, msgInactivity); err != nil {
+			// Still record the attempt: a blocked bot would otherwise be
+			// retried and logged every hour forever.
 			log.Printf("inactivity: send to %d: %v", chatID, err)
-			continue
 		}
 		if err := c.UpdateLink(ctx, link.ID, map[string]any{"last_inactivity_ping": today}); err != nil {
 			log.Printf("inactivity: record ping %s: %v", link.ID, err)
