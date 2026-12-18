@@ -169,13 +169,13 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
     if (!(await requirePrivate(ctx))) return;
     const chatId = ctx.chat!.id;
     const telegramId = String(ctx.from!.id);
+    const link = await linkOf(ctx, chatId, telegramId);
+    if (!link) return;
     try {
       await client.deletePendingByChat(chatId);
     } catch (err) {
       console.error('clear pending:', err);
     }
-    const link = await linkOf(ctx, chatId, telegramId);
-    if (!link) return;
     const today = localDate(now(), zoneName(link));
     let dateISO = today;
     if (shift !== 0) {
@@ -499,7 +499,6 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
       return;
     }
     if (!pending || Date.parse(pending.expires) <= now().getTime()) {
-      if (pending) await client.deletePendingByChat(chatId).catch(() => undefined);
       await send(ctx, chatId, MSG.pickField);
       return;
     }
