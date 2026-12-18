@@ -21,6 +21,9 @@ func main() {
 	}
 	application := &app{cfg: cfg, client: NewClient(cfg, nil), pending: NewPendingStore()}
 
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	telegram, err := bot.New(cfg.BotToken,
 		// Text that matched no command goes to the pending-field handler.
 		bot.WithDefaultHandler(application.onDefault),
@@ -33,10 +36,19 @@ func main() {
 	if err != nil {
 		log.Fatalf("telegram: %v", err)
 	}
+	// Identify the bot before polling: a token from the other environment (or
+	// an invalid one) must stop the process instead of silently stealing or
+	// ignoring updates. Errors from this client scrub the token from URLs.
+	meCtx, cancelMe := context.WithTimeout(ctx, 15*time.Second)
+	me, err := telegram.GetMe(meCtx)
+	cancelMe()
+	if err != nil {
+		log.Fatalf("telegram getMe: %v", err)
+	}
+	if err := VerifyBotUsername(cfg.BotUsername, me.Username); err != nil {
+		log.Fatalf("bot identity: %v", err)
+	}
 	register(telegram, application)
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	// One check on startup and then hourly: the reminder has no clock of its
 	// own and compares dates, so hourly polling is all the precision it needs.
@@ -65,7 +77,7 @@ func main() {
 		}
 	}()
 
-	log.Printf("mms-bot started, tz default %s", cfg.DefaultTZ)
+	log.Printf("mms-bot started as @%s, tz default %s", me.Username, cfg.DefaultTZ)
 	telegram.Start(ctx)
 	log.Printf("mms-bot stopped")
 }
