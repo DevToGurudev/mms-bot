@@ -109,6 +109,11 @@ ssh deploy@46.29.161.180 'sudo -n journalctl -u mms-bot -n 20 --no-pager'
 ```
 
 `make deploy` собирает статический бинарь под `linux/amd64`, кладёт его в
-`/opt/mms-bot`, обновляет копию юнита в `/tmp` и перезапускает сервис.
-Юнит ставится вручную один раз — прав на `/etc/systemd/system` у
-деплоя нет.
+`/opt/mms-bot` и перезапускает сервис. Юнит ставится вручную один раз (и
+обновляется вручную, если файл `deploy/mms-bot.service` изменился) — прав на
+`/etc/systemd/system` у деплоя нет:
+
+```bash
+scp deploy/mms-bot.service deploy@46.29.161.180:/tmp/mms-bot.service
+ssh deploy@46.29.161.180 'sudo install -m 644 /tmp/mms-bot.service /etc/systemd/system/mms-bot.service && sudo systemctl daemon-reload && sudo systemctl restart mms-bot'
+```
