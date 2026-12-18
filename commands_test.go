@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -394,5 +395,38 @@ func TestRefreshCardKeepsTimezoneFooter(t *testing.T) {
 	text, _ := edits[0]["text"].(string)
 	if !strings.Contains(text, "Часовой пояс: Europe/Moscow") {
 		t.Errorf("card text lost timezone footer: %q", text)
+	}
+}
+
+func TestNewFieldEditsOldQuestionToCancelled(t *testing.T) {
+	pb := &fakePB{link: &Link{ID: "l1", User: "u1", TelegramID: "777", Tz: "Europe/Moscow"}}
+	application, tg, b := newTestApp(t, pb)
+	callback := func(data string) *models.Update {
+		return &models.Update{CallbackQuery: &models.CallbackQuery{
+			ID:   "cb-" + data,
+			Data: data,
+			From: models.User{ID: 777},
+			Message: models.MaybeInaccessibleMessage{Message: &models.Message{
+				ID:   10,
+				Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate},
+			}},
+		}}
+	}
+	application.onField(context.Background(), b, callback("f:japa_rounds:2026-12-18"))
+	application.onField(context.Background(), b, callback("f:reading_minutes:2026-12-18"))
+
+	edits := tg.callsOf("editMessageText")
+	if len(edits) != 1 {
+		t.Fatalf("edit calls = %d, want 1 old question edited", len(edits))
+	}
+	if edits[0]["text"] != msgCancelled {
+		t.Errorf("old question text = %v, want %q", edits[0]["text"], msgCancelled)
+	}
+	if got := fmt.Sprint(edits[0]["message_id"]); got != "1" {
+		t.Errorf("edited message_id = %v, want 1", edits[0]["message_id"])
+	}
+	pending, ok := application.pending.Take(42, time.Now())
+	if !ok || pending.Metric != "reading_minutes" {
+		t.Fatalf("pending = %+v, ok=%v, want reading_minutes", pending, ok)
 	}
 }

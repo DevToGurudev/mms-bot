@@ -526,9 +526,29 @@ func (a *app) onField(ctx context.Context, b *bot.Bot, update *models.Update) {
 		return
 	}
 	chatID := query.Message.Message.Chat.ID
-	a.pending.Set(chatID, Pending{Metric: metric, Date: dateISO, Expires: time.Now().Add(PendingTTL)})
+	if old, ok := a.pending.Take(chatID, time.Now()); ok && old.QuestionMessageID != 0 {
+		if _, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{
+			ChatID:    chatID,
+			MessageID: old.QuestionMessageID,
+			Text:      msgCancelled,
+		}); err != nil && !isNotModified(err) {
+			log.Printf("edit old question %d: %v", old.QuestionMessageID, err)
+		}
+	}
+	pending := Pending{Metric: metric, Date: dateISO, Expires: time.Now().Add(PendingTTL)}
+	a.pending.Set(chatID, pending)
 	answer.Text = fmt.Sprintf("Поле «%s»", Labels[metric])
-	a.send(ctx, b, chatID, fmt.Sprintf(msgAskValue, Labels[metric]), CancelKeyboard(metric, dateISO))
+	sent, err := b.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID:      chatID,
+		Text:        fmt.Sprintf(msgAskValue, Labels[metric]),
+		ReplyMarkup: CancelKeyboard(metric, dateISO),
+	})
+	if err != nil {
+		log.Printf("send question: %v", err)
+		return
+	}
+	pending.QuestionMessageID = sent.ID
+	a.pending.Set(chatID, pending)
 }
 
 // onCancel drops the pending field from the cancel button.

@@ -18,6 +18,9 @@ type Pending struct {
 	Metric  string
 	Date    string
 	Expires time.Time
+	// QuestionMessageID is the bot's "send the value" message with the cancel
+	// button, so the next field tap can retire it.
+	QuestionMessageID int
 }
 
 // PendingStore keeps one pending field per chat. It is in memory on purpose:
