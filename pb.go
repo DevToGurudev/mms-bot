@@ -379,29 +379,43 @@ func (c *Client) DeleteCode(ctx context.Context, id string) error {
 
 // LastFilledDate is the newest date whose row has at least one metric filled;
 // "" when the participant never filled anything. Read as superuser: this is
-// bot bookkeeping, not a sadhana read on somebody's behalf. Only the first
-// page is scanned — 60 recent rows is several months of any real use.
+// bot bookkeeping, not a sadhana read on somebody's behalf. Pages through
+// every row so a long run of empty newer dates cannot hide an older entry.
 func (c *Client) LastFilledDate(ctx context.Context, userID string) (string, error) {
-	items, err := c.listRecords(ctx, "sadhana",
-		fmt.Sprintf("user = '%s'", filterQuote(userID)), "-date", 60)
-	if err != nil {
-		return "", err
-	}
-	for _, raw := range items {
-		var row struct {
-			Date string `json:"date"`
-		}
-		if err := json.Unmarshal(raw, &row); err != nil {
+	for page := 1; page <= 100; page++ {
+		query := url.Values{}
+		query.Set("perPage", "200")
+		query.Set("page", fmt.Sprint(page))
+		query.Set("sort", "-date")
+		query.Set("filter", fmt.Sprintf("user = '%s'", filterQuote(userID)))
+		data, err := c.doSuper(ctx, http.MethodGet,
+			"/api/collections/sadhana/records?"+query.Encode(), nil)
+		if err != nil {
 			return "", err
 		}
-		var fields map[string]any
-		if err := json.Unmarshal(raw, &fields); err != nil {
+		var answer listResponse
+		if err := json.Unmarshal(data, &answer); err != nil {
 			return "", err
 		}
-		for _, metric := range Metrics {
-			if value, ok := fields[metric].(string); ok && value != "" {
-				return row.Date, nil
+		for _, raw := range answer.Items {
+			var row struct {
+				Date string `json:"date"`
 			}
+			if err := json.Unmarshal(raw, &row); err != nil {
+				return "", err
+			}
+			var fields map[string]any
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				return "", err
+			}
+			for _, metric := range Metrics {
+				if value, ok := fields[metric].(string); ok && value != "" {
+					return row.Date, nil
+				}
+			}
+		}
+		if len(answer.Items) < 200 {
+			break
 		}
 	}
 	return "", nil

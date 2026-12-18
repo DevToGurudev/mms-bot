@@ -251,3 +251,31 @@ func TestLastFilledDateSkipsEmptyRows(t *testing.T) {
 		t.Errorf("LastFilledDate = %q, want 2026-12-10", got)
 	}
 }
+
+func TestLastFilledDatePagesBeyondTheFirstPage(t *testing.T) {
+	page1 := make([]map[string]any, 200)
+	for i := range page1 {
+		page1[i] = map[string]any{"date": "2026-12-16", "japa_rounds": ""}
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/collections/_superusers/auth-with-password", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 200, map[string]string{"token": "super-token"})
+	})
+	mux.HandleFunc("/api/collections/sadhana/records", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "1" {
+			writeJSON(t, w, 200, map[string]any{"page": 1, "items": page1})
+			return
+		}
+		writeJSON(t, w, 200, map[string]any{"page": 2, "items": []map[string]any{
+			{"date": "2026-10-01", "japa_rounds": "16"},
+		}})
+	})
+	client := testClient(t, mux)
+	got, err := client.LastFilledDate(context.Background(), "u1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != "2026-10-01" {
+		t.Errorf("LastFilledDate = %q, want 2026-10-01 from page 2", got)
+	}
+}
