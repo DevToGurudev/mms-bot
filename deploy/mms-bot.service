@@ -2,12 +2,14 @@
 Description=MMS Telegram sadhana bot
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 WorkingDirectory=/opt/mms-bot
 EnvironmentFile=/opt/mms-bot/.env
 ExecStart=/opt/mms-bot/mms-bot
-Restart=always
+Restart=on-failure
 RestartSec=5
 User=deploy
 NoNewPrivileges=true

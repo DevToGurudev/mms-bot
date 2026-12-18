@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"regexp"
 	"time"
 )
 
@@ -31,8 +33,9 @@ type ClaimInput struct {
 
 // Claim result reasons. Anything but OK is shown to the person verbatim.
 const (
-	ClaimReasonCode     = "code"
-	ClaimReasonConflict = "conflict"
+	ClaimReasonCode          = "code"
+	ClaimReasonConflict      = "conflict"
+	ClaimReasonAccountLinked = "account_linked"
 )
 
 // ClaimResult is either a fresh link or the reason the code was refused.
@@ -42,20 +45,23 @@ type ClaimResult struct {
 	Link   *Link
 }
 
+var codeFormat = regexp.MustCompile(`^[A-Za-z0-9]{12}$`)
+
+func validCodeFormat(code string) bool {
+	return codeFormat.MatchString(code)
+}
+
 // ClaimCode redeems a one-time portal code. A Telegram id can belong to one
 // account only: when it is already linked, the bot refuses and asks for
 // /unlink under the current account instead of re-pointing the link.
 func ClaimCode(ctx context.Context, store linkStore, in ClaimInput, now time.Time) (ClaimResult, error) {
-	if in.Code == "" {
+	if !validCodeFormat(in.Code) {
 		return ClaimResult{Reason: ClaimReasonCode}, nil
 	}
 
 	existing, err := store.FindLinkByTelegramID(ctx, in.TelegramID)
 	if err != nil {
 		return ClaimResult{}, err
-	}
-	if existing != nil {
-		return ClaimResult{Reason: ClaimReasonConflict}, nil
 	}
 
 	code, err := store.FindCode(ctx, in.Code)
@@ -71,6 +77,16 @@ func ClaimCode(ctx context.Context, store linkStore, in ClaimInput, now time.Tim
 		return ClaimResult{Reason: ClaimReasonCode}, nil
 	}
 
+	if existing != nil {
+		if code.User != existing.User {
+			return ClaimResult{Reason: ClaimReasonConflict}, nil
+		}
+		if err := store.DeleteCode(ctx, code.ID); err != nil {
+			return ClaimResult{}, err
+		}
+		return ClaimResult{OK: true, Link: existing}, nil
+	}
+
 	created, err := store.CreateLink(ctx, Link{
 		User:             code.User,
 		TelegramID:       in.TelegramID,
@@ -79,6 +95,9 @@ func ClaimCode(ctx context.Context, store linkStore, in ClaimInput, now time.Tim
 		InactivityDays:   7,
 	})
 	if err != nil {
+		if errors.Is(err, errAccountLinked) {
+			return ClaimResult{Reason: ClaimReasonAccountLinked}, nil
+		}
 		return ClaimResult{}, fmt.Errorf("create link: %w", err)
 	}
 	if err := store.DeleteCode(ctx, code.ID); err != nil {

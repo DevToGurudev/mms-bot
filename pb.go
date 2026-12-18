@@ -52,6 +52,9 @@ type LinkCode struct {
 	Expires string `json:"expires,omitempty"`
 }
 
+// errAccountLinked means telegram_links.user is already taken by another Telegram.
+var errAccountLinked = errors.New("account already linked to another telegram")
+
 // pbError is a non-2xx PocketBase answer; callers branch on Status.
 type pbError struct {
 	Status int
@@ -277,6 +280,9 @@ func (c *Client) FindLinkByTelegramID(ctx context.Context, telegramID string) (*
 func (c *Client) CreateLink(ctx context.Context, link Link) (*Link, error) {
 	data, err := c.doSuper(ctx, http.MethodPost, "/api/collections/telegram_links/records", link)
 	if err != nil {
+		if isUniqueFieldError(err, "user") {
+			return nil, errAccountLinked
+		}
 		return nil, err
 	}
 	var created Link
@@ -327,6 +333,25 @@ func (c *Client) ListLinks(ctx context.Context) ([]Link, error) {
 		}
 	}
 	return links, nil
+}
+
+// isUniqueFieldError reports whether PocketBase rejected a record because the
+// given field violated its unique index.
+func isUniqueFieldError(err error, fieldName string) bool {
+	var pb *pbError
+	if !errors.As(err, &pb) || pb.Status != http.StatusBadRequest {
+		return false
+	}
+	var payload struct {
+		Data map[string]struct {
+			Code string `json:"code"`
+		} `json:"data"`
+	}
+	if json.Unmarshal([]byte(pb.Body), &payload) != nil {
+		return false
+	}
+	field, ok := payload.Data[fieldName]
+	return ok && field.Code == "validation_not_unique"
 }
 
 // --- telegram_link_codes --------------------------------------------------
@@ -404,6 +429,11 @@ func (c *Client) ReadDay(ctx context.Context, userID, date string) (Values, erro
 		return nil, err
 	}
 	for _, item := range answer.Items {
+		// The public hook is role-filtered, not own-only: a guru or a
+		// same-gender participant receives other people's rows too.
+		if itemUser, _ := item["user"].(string); itemUser != userID {
+			continue
+		}
 		if itemDate, _ := item["date"].(string); itemDate != date {
 			continue
 		}

@@ -27,6 +27,8 @@ func main() {
 	botOptions := []bot.Option{
 		// Text that matched no command goes to the pending-field handler.
 		bot.WithDefaultHandler(application.onDefault),
+		// One update at a time: read-merge-write and pending must not race.
+		bot.WithNotAsyncHandlers(),
 		// Callback prefixes are registered up front; each handler answers its
 		// own query (Telegram retries unanswered callbacks).
 		bot.WithCallbackQueryDataHandler("tz:", bot.MatchTypePrefix, application.onTZCallback),

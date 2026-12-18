@@ -121,6 +121,7 @@ func TestSaveDayMergesTheOtherMetrics(t *testing.T) {
 				t.Errorf("month = %q", month)
 			}
 			writeJSON(t, w, 200, map[string]any{"items": []map[string]any{{
+				"user": "u1",
 				"date": "2026-12-16", "wake_up_time": "06:00", "japa_rounds": "5",
 				"rounds_completed_time": "09:30", "reading_minutes": "45",
 				"lecture_minutes": "20", "sleep_time": "22:40",
@@ -128,10 +129,12 @@ func TestSaveDayMergesTheOtherMetrics(t *testing.T) {
 		case http.MethodPost:
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
-				t.Fatalf("read body: %v", err)
+				t.Errorf("read body: %v", err)
+				return
 			}
 			if err := json.Unmarshal(body, &posted); err != nil {
-				t.Fatalf("decode body: %v", err)
+				t.Errorf("decode body: %v", err)
+				return
 			}
 			writeJSON(t, w, 200, map[string]any{"id": "s1"})
 		default:
@@ -164,6 +167,63 @@ func TestSaveDayRejectsUnknownMetric(t *testing.T) {
 	}))
 	if err := client.SaveDay(context.Background(), "u1", "2026-12-16", "coffee", "2"); err == nil {
 		t.Fatal("want an error for an unknown metric")
+	}
+}
+
+func TestReadDayIgnoresAnotherUsersRow(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/collections/_superusers/auth-with-password", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 200, map[string]string{"token": "super-token"})
+	})
+	mux.HandleFunc("/api/collections/users/impersonate/u1", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 200, map[string]string{"token": "user-token"})
+	})
+	mux.HandleFunc("/api/public/sadhana", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 200, map[string]any{"items": []map[string]any{
+			{"user": "u2", "date": "2026-12-16", "japa_rounds": "99", "reading_minutes": "100"},
+			{"user": "u1", "date": "2026-12-16", "japa_rounds": "5", "reading_minutes": "45"},
+		}})
+	})
+	client := testClient(t, mux)
+	values, err := client.ReadDay(context.Background(), "u1", "2026-12-16")
+	if err != nil {
+		t.Fatalf("ReadDay: %v", err)
+	}
+	if values["japa_rounds"] != "5" || values["reading_minutes"] != "45" {
+		t.Errorf("values = %v, foreign user's row leaked in", values)
+	}
+}
+
+func TestSaveDayIgnoresAnotherUsersRow(t *testing.T) {
+	var posted map[string]string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/collections/_superusers/auth-with-password", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 200, map[string]string{"token": "super-token"})
+	})
+	mux.HandleFunc("/api/collections/users/impersonate/u1", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 200, map[string]string{"token": "user-token"})
+	})
+	mux.HandleFunc("/api/public/sadhana", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(t, w, 200, map[string]any{"items": []map[string]any{
+				{"user": "u2", "date": "2026-12-16", "japa_rounds": "99", "reading_minutes": "100"},
+				{"user": "u1", "date": "2026-12-16", "japa_rounds": "5", "reading_minutes": "45"},
+			}})
+		case http.MethodPost:
+			body, _ := io.ReadAll(r.Body)
+			if err := json.Unmarshal(body, &posted); err != nil {
+				t.Errorf("decode body: %v", err)
+			}
+			writeJSON(t, w, 200, map[string]any{"id": "s1"})
+		}
+	})
+	client := testClient(t, mux)
+	if err := client.SaveDay(context.Background(), "u1", "2026-12-16", "japa_rounds", "12"); err != nil {
+		t.Fatalf("SaveDay: %v", err)
+	}
+	if posted["reading_minutes"] != "45" {
+		t.Errorf("reading_minutes = %q, foreign user's value was merged", posted["reading_minutes"])
 	}
 }
 

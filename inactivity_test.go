@@ -122,3 +122,21 @@ func TestCheckInactivityPingsOnceAndRecordsTheDate(t *testing.T) {
 		t.Errorf("last_inactivity_ping = %q, want 2026-12-08", got)
 	}
 }
+
+func TestLinkedDateUsesParticipantZone(t *testing.T) {
+	kolkata, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// PocketBase autodate: 22:30 UTC on Dec 1 is already Dec 2 in Kolkata.
+	got := linkedDate("2026-12-01 22:30:00.000Z", kolkata)
+	if got != "2026-12-02" {
+		t.Errorf("linkedDate = %q, want 2026-12-02", got)
+	}
+	if got := linkedDate("2026-12-01T10:00:00Z", kolkata); got != "2026-12-01" {
+		t.Errorf("RFC3339 linkedDate = %q, want 2026-12-01", got)
+	}
+	if got := linkedDate("garbage", kolkata); got != "garbage" {
+		t.Errorf("fallback linkedDate = %q", got)
+	}
+}

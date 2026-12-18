@@ -75,6 +75,21 @@ func ParseInactivityDays(raw string) (int, bool) {
 	return days, true
 }
 
+// linkedDate turns the stored link timestamp into a civil date in the
+// participant's zone; slicing the UTC timestamp could be a day off near
+// midnight.
+func linkedDate(created string, loc *time.Location) string {
+	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05.000Z", "2006-01-02 15:04:05Z"} {
+		if parsed, err := time.Parse(layout, created); err == nil {
+			return LocalDate(parsed, loc)
+		}
+	}
+	if len(created) > 10 {
+		return created[:10]
+	}
+	return created
+}
+
 // CheckInactivity walks every link and reminds those who have not filled
 // anything for inactivity_days days. A failed link is logged and skipped:
 // one person's broken row must not stop the others' reminders.
@@ -91,13 +106,9 @@ func CheckInactivity(ctx context.Context, c *Client, now time.Time, send func(ct
 			log.Printf("inactivity: last filled for %s: %v", link.ID, err)
 			continue
 		}
-		linkedDate := link.Created
-		if len(linkedDate) > 10 {
-			linkedDate = linkedDate[:10]
-		}
 		if !ShouldPing(PingInput{
 			LastFilledDate: lastFilled,
-			LinkedDate:     linkedDate,
+			LinkedDate:     linkedDate(link.Created, ZoneOf(link.Tz, c.cfg.DefaultTZ)),
 			LastPingDate:   link.LastInactivityPing,
 			Today:          today,
 			Days:           link.InactivityDays,

@@ -61,6 +61,7 @@ func TestParseZone(t *testing.T) {
 		{"Asia/Kolkata", "Asia/Kolkata", false},
 		{"Europe/Moscow", "Europe/Moscow", false},
 		{"UTC", "UTC", false},
+		{"Local", "", true},
 		{"europe/moscow", "", true}, // macOS would resolve this, Linux would not
 		{"Mars/Olympus", "", true},
 		{"", "", true},

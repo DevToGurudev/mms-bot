@@ -42,6 +42,9 @@ func ParseZone(raw string) (string, error) {
 	if name == "UTC" {
 		return "UTC", nil
 	}
+	if name == "Local" {
+		return "", fmt.Errorf("unknown timezone %q", name)
+	}
 	for _, segment := range strings.Split(name, "/") {
 		if segment == "" {
 			return "", fmt.Errorf("unknown timezone %q", name)

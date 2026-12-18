@@ -18,6 +18,8 @@ import (
 const (
 	msgStartNoLink        = "Чтобы подключить аккаунт, откройте портал, страницу «Мой профиль» и нажмите «Подключить Telegram» — бот получит одноразовую ссылку."
 	msgConflict           = "Этот Telegram уже привязан к другому аккаунту. Сначала отвяжите его командой /unlink под текущим аккаунтом."
+	msgAccountLinked      = "Этот аккаунт уже привязан к другому Telegram. Отвяжите его на портале или командой /unlink в старом Telegram, затем получите новый код."
+	msgPrivateOnly        = "Бот работает только в личных сообщениях."
 	msgBadCode            = "Код недействителен или истёк. Получите новый на странице «Мой профиль» на портале."
 	msgTzFooter           = "Часовой пояс: %s — /tz, если он не ваш."
 	msgUnlinked           = "Telegram отвязан. Чтобы подключить снова, получите ссылку на портале, страница «Мой профиль»."
@@ -33,7 +35,7 @@ const (
 	msgSavedValue         = "✅ %s %s"
 	msgStaleButton        = "Кнопка устарела — откройте /today."
 	msgInactivity         = "Давно не заполняли садхану. Карточка дня — /today."
-	msgSettings           = "Настройки:\nЧасовой пояс: %s — /tz\nНапоминание: %s — /inactivity <число>"
+	msgSettings           = "Настройки:\nЧасовой пояс: %s — /tz\nНапоминание: %s — /inactivity <число>\nОтвязка: /unlink"
 	msgInactivityDays     = "%d дн. без записи"
 	msgInactivityOff      = "выключено"
 	msgInactivitySaved    = "Напоминание: %d дн. без записи."
@@ -72,6 +74,18 @@ func commandArgs(msg *models.Message) []string {
 	return fields[1:]
 }
 
+func isPrivateMessage(msg *models.Message) bool {
+	return msg != nil && msg.From != nil && msg.Chat.Type == models.ChatTypePrivate
+}
+
+func isPrivateCallback(q *models.CallbackQuery) bool {
+	return q != nil && q.Message.Message != nil && q.Message.Message.Chat.Type == models.ChatTypePrivate
+}
+
+func isNotModified(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "message is not modified")
+}
+
 func (a *app) send(ctx context.Context, b *bot.Bot, chatID int64, text string, markup models.ReplyMarkup) {
 	params := &bot.SendMessageParams{ChatID: chatID, Text: text}
 	if markup != nil {
@@ -104,6 +118,10 @@ func (a *app) onStart(ctx context.Context, b *bot.Bot, update *models.Update) {
 		return
 	}
 	chatID := msg.Chat.ID
+	if !isPrivateMessage(msg) {
+		a.send(ctx, b, chatID, msgPrivateOnly, nil)
+		return
+	}
 	args := commandArgs(msg)
 
 	link, err := a.client.FindLinkByTelegramID(ctx, telegramID(msg.From))
@@ -113,7 +131,7 @@ func (a *app) onStart(ctx context.Context, b *bot.Bot, update *models.Update) {
 		return
 	}
 
-	if link == nil && len(args) > 0 {
+	if len(args) > 0 {
 		result, err := ClaimCode(ctx, a.client, ClaimInput{
 			Code:             args[0],
 			TelegramID:       telegramID(msg.From),
@@ -127,6 +145,9 @@ func (a *app) onStart(ctx context.Context, b *bot.Bot, update *models.Update) {
 			return
 		case result.Reason == ClaimReasonConflict:
 			a.send(ctx, b, chatID, msgConflict, nil)
+			return
+		case result.Reason == ClaimReasonAccountLinked:
+			a.send(ctx, b, chatID, msgAccountLinked, nil)
 			return
 		case result.Reason == ClaimReasonCode:
 			a.send(ctx, b, chatID, msgBadCode, nil)
@@ -173,6 +194,10 @@ func (a *app) onTZ(ctx context.Context, b *bot.Bot, update *models.Update) {
 	if msg == nil {
 		return
 	}
+	if !isPrivateMessage(msg) {
+		a.send(ctx, b, msg.Chat.ID, msgPrivateOnly, nil)
+		return
+	}
 	chatID := msg.Chat.ID
 	link := a.linkOf(ctx, b, chatID, msg.From)
 	if link == nil {
@@ -212,6 +237,9 @@ func (a *app) onTZCallback(ctx context.Context, b *bot.Bot, update *models.Updat
 			log.Printf("answer callback: %v", err)
 		}
 	}()
+	if !isPrivateCallback(query) {
+		return
+	}
 
 	zone, err := ParseZone(strings.TrimPrefix(query.Data, "tz:"))
 	if err != nil {
@@ -238,7 +266,7 @@ func (a *app) onTZCallback(ctx context.Context, b *bot.Bot, update *models.Updat
 			MessageID:   query.Message.Message.ID,
 			Text:        fmt.Sprintf(msgTzAsk, zone),
 			ReplyMarkup: tzKeyboard(zone),
-		}); err != nil {
+		}); err != nil && !isNotModified(err) {
 			log.Printf("edit tz message: %v", err)
 		}
 	}
@@ -247,6 +275,10 @@ func (a *app) onTZCallback(ctx context.Context, b *bot.Bot, update *models.Updat
 func (a *app) onSettings(ctx context.Context, b *bot.Bot, update *models.Update) {
 	msg := update.Message
 	if msg == nil {
+		return
+	}
+	if !isPrivateMessage(msg) {
+		a.send(ctx, b, msg.Chat.ID, msgPrivateOnly, nil)
 		return
 	}
 	chatID := msg.Chat.ID
@@ -264,6 +296,10 @@ func (a *app) onSettings(ctx context.Context, b *bot.Bot, update *models.Update)
 func (a *app) onInactivity(ctx context.Context, b *bot.Bot, update *models.Update) {
 	msg := update.Message
 	if msg == nil {
+		return
+	}
+	if !isPrivateMessage(msg) {
+		a.send(ctx, b, msg.Chat.ID, msgPrivateOnly, nil)
 		return
 	}
 	chatID := msg.Chat.ID
@@ -296,6 +332,10 @@ func (a *app) onInactivity(ctx context.Context, b *bot.Bot, update *models.Updat
 func (a *app) onUnlink(ctx context.Context, b *bot.Bot, update *models.Update) {
 	msg := update.Message
 	if msg == nil {
+		return
+	}
+	if !isPrivateMessage(msg) {
+		a.send(ctx, b, msg.Chat.ID, msgPrivateOnly, nil)
 		return
 	}
 	chatID := msg.Chat.ID
@@ -342,7 +382,7 @@ func (a *app) showCard(ctx context.Context, b *bot.Bot, chatID int64, link *Link
 				MessageID:   messageID,
 				Text:        text,
 				ReplyMarkup: markup,
-			}); editErr == nil {
+			}); editErr == nil || isNotModified(editErr) {
 				return
 			} else {
 				log.Printf("edit card %d: %v", messageID, editErr)
@@ -393,7 +433,7 @@ func (a *app) refreshCard(ctx context.Context, b *bot.Bot, chatID int64, link *L
 		MessageID:   messageID,
 		Text:        RenderCard(day, values),
 		ReplyMarkup: CardKeyboard(dateISO),
-	}); err != nil {
+	}); err != nil && !isNotModified(err) {
 		log.Printf("refresh card %d: %v", messageID, err)
 	}
 }
@@ -414,7 +454,14 @@ func (a *app) cardForDay(ctx context.Context, b *bot.Bot, update *models.Update,
 	if msg == nil {
 		return
 	}
+	if !isPrivateMessage(msg) {
+		a.send(ctx, b, msg.Chat.ID, msgPrivateOnly, nil)
+		return
+	}
 	chatID := msg.Chat.ID
+	// Opening today's/yesterday's card resets any pending field from an older
+	// card: the next text must never land on a date the person moved away from.
+	a.pending.Clear(chatID)
 	link := a.linkOf(ctx, b, chatID, msg.From)
 	if link == nil {
 		return
@@ -446,6 +493,9 @@ func (a *app) onField(ctx context.Context, b *bot.Bot, update *models.Update) {
 			log.Printf("answer callback: %v", err)
 		}
 	}()
+	if !isPrivateCallback(query) {
+		return
+	}
 
 	parts := strings.SplitN(query.Data, ":", 3)
 	if len(parts) != 3 {
@@ -492,7 +542,7 @@ func (a *app) onCancel(ctx context.Context, b *bot.Bot, update *models.Update) {
 			log.Printf("answer callback: %v", err)
 		}
 	}()
-	if query.Message.Message == nil {
+	if !isPrivateCallback(query) {
 		return
 	}
 	chatID := query.Message.Message.Chat.ID
@@ -501,8 +551,20 @@ func (a *app) onCancel(ctx context.Context, b *bot.Bot, update *models.Update) {
 		ChatID:    chatID,
 		MessageID: query.Message.Message.ID,
 		Text:      msgCancelled,
-	}); err != nil {
+	}); err != nil && !isNotModified(err) {
 		log.Printf("edit cancel message: %v", err)
+	}
+}
+
+// onUnknownCallback answers any callback data no specific handler matched,
+// so Telegram stops retrying the button.
+func (a *app) onUnknownCallback(ctx context.Context, b *bot.Bot, update *models.Update) {
+	query := update.CallbackQuery
+	if query == nil {
+		return
+	}
+	if _, err := b.AnswerCallbackQuery(ctx, &bot.AnswerCallbackQueryParams{CallbackQueryID: query.ID}); err != nil {
+		log.Printf("answer unknown callback: %v", err)
 	}
 }
 
@@ -511,6 +573,10 @@ func (a *app) onCancel(ctx context.Context, b *bot.Bot, update *models.Update) {
 func (a *app) onDefault(ctx context.Context, b *bot.Bot, update *models.Update) {
 	msg := update.Message
 	if msg == nil {
+		return
+	}
+	if !isPrivateMessage(msg) {
+		a.send(ctx, b, msg.Chat.ID, msgPrivateOnly, nil)
 		return
 	}
 	chatID := msg.Chat.ID
@@ -560,4 +626,6 @@ func register(b *bot.Bot, a *app) {
 	b.RegisterHandler(bot.HandlerTypeMessageText, "settings", bot.MatchTypeCommandStartOnly, a.onSettings)
 	b.RegisterHandler(bot.HandlerTypeMessageText, "inactivity", bot.MatchTypeCommandStartOnly, a.onInactivity)
 	b.RegisterHandler(bot.HandlerTypeMessageText, "unlink", bot.MatchTypeCommandStartOnly, a.onUnlink)
+	// Catch-all last: specific callback handlers registered earlier win.
+	b.RegisterHandler(bot.HandlerTypeCallbackQueryData, "", bot.MatchTypePrefix, a.onUnknownCallback)
 }
