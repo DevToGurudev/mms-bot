@@ -33,7 +33,7 @@ func main() {
 		// own query (Telegram retries unanswered callbacks).
 		bot.WithCallbackQueryDataHandler("tz:", bot.MatchTypePrefix, application.onTZCallback),
 		bot.WithCallbackQueryDataHandler("f:", bot.MatchTypePrefix, application.onField),
-		bot.WithCallbackQueryDataHandler("x", bot.MatchTypeExact, application.onCancel),
+		bot.WithCallbackQueryDataHandler("x:", bot.MatchTypePrefix, application.onCancel),
 	}
 	if cfg.TelegramAPIEnv == "test" {
 		// The whole process talks to the Telegram Test Server: getMe, polling

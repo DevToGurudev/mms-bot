@@ -60,6 +60,16 @@ func (s *PendingStore) Clear(chatID int64) {
 	delete(s.items, chatID)
 }
 
+// ClearIf drops the pending field only when it is the one named by an old
+// question's cancel button; a newer field stays pending.
+func (s *PendingStore) ClearIf(chatID int64, metric, date string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if pending, ok := s.items[chatID]; ok && pending.Metric == metric && pending.Date == date {
+		delete(s.items, chatID)
+	}
+}
+
 // Plan kinds: what the bot should do with a text message.
 const (
 	PlanPick    = "pick"    // no field tapped: ask for the card, never guess

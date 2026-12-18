@@ -332,3 +332,46 @@ func TestUnknownCallbackIsAnswered(t *testing.T) {
 		t.Errorf("answerCallbackQuery calls = %d, want 1", len(answered))
 	}
 }
+
+func TestStaleCancelDoesNotClearNewerPending(t *testing.T) {
+	pb := &fakePB{link: &Link{ID: "l1", User: "u1", TelegramID: "777", Tz: "Europe/Moscow"}}
+	application, tg, b := newTestApp(t, pb)
+	application.pending.Set(42, Pending{Metric: "japa_rounds", Date: "2026-12-18", Expires: time.Now().Add(PendingTTL)})
+
+	// A cancel button from an older question: same chat, different field/date.
+	update := &models.Update{CallbackQuery: &models.CallbackQuery{
+		ID:   "cb-old",
+		Data: "x:reading_minutes:2026-12-17",
+		From: models.User{ID: 777},
+		Message: models.MaybeInaccessibleMessage{Message: &models.Message{
+			ID:   10,
+			Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate},
+		}},
+	}}
+	application.onCancel(context.Background(), b, update)
+	if _, ok := application.pending.Take(42, time.Now()); !ok {
+		t.Error("stale cancel cleared the newer pending field")
+	}
+	if len(tg.callsOf("answerCallbackQuery")) != 1 {
+		t.Error("stale cancel did not answer its callback")
+	}
+}
+
+func TestCurrentCancelClearsPending(t *testing.T) {
+	pb := &fakePB{link: &Link{ID: "l1", User: "u1", TelegramID: "777", Tz: "Europe/Moscow"}}
+	application, _, b := newTestApp(t, pb)
+	application.pending.Set(42, Pending{Metric: "japa_rounds", Date: "2026-12-18", Expires: time.Now().Add(PendingTTL)})
+	update := &models.Update{CallbackQuery: &models.CallbackQuery{
+		ID:   "cb-now",
+		Data: "x:japa_rounds:2026-12-18",
+		From: models.User{ID: 777},
+		Message: models.MaybeInaccessibleMessage{Message: &models.Message{
+			ID:   10,
+			Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate},
+		}},
+	}}
+	application.onCancel(context.Background(), b, update)
+	if _, ok := application.pending.Take(42, time.Now()); ok {
+		t.Error("matching cancel did not clear pending")
+	}
+}

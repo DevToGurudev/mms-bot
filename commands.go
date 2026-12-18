@@ -527,7 +527,7 @@ func (a *app) onField(ctx context.Context, b *bot.Bot, update *models.Update) {
 	chatID := query.Message.Message.Chat.ID
 	a.pending.Set(chatID, Pending{Metric: metric, Date: dateISO, Expires: time.Now().Add(PendingTTL)})
 	answer.Text = fmt.Sprintf("Поле «%s»", Labels[metric])
-	a.send(ctx, b, chatID, fmt.Sprintf(msgAskValue, Labels[metric]), CancelKeyboard())
+	a.send(ctx, b, chatID, fmt.Sprintf(msgAskValue, Labels[metric]), CancelKeyboard(metric, dateISO))
 }
 
 // onCancel drops the pending field from the cancel button.
@@ -546,7 +546,11 @@ func (a *app) onCancel(ctx context.Context, b *bot.Bot, update *models.Update) {
 		return
 	}
 	chatID := query.Message.Message.Chat.ID
-	a.pending.Clear(chatID)
+	if parts := strings.SplitN(query.Data, ":", 3); len(parts) == 3 {
+		a.pending.ClearIf(chatID, parts[1], parts[2])
+	} else {
+		a.pending.Clear(chatID)
+	}
 	if _, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{
 		ChatID:    chatID,
 		MessageID: query.Message.Message.ID,

@@ -58,8 +58,10 @@ func CardKeyboard(dateISO string) *models.InlineKeyboardMarkup {
 }
 
 // CancelKeyboard is the single button under the "send the value" question.
-func CancelKeyboard() *models.InlineKeyboardMarkup {
+// The field and date are embedded so an old cancel button cannot drop a newer
+// pending question.
+func CancelKeyboard(metric, dateISO string) *models.InlineKeyboardMarkup {
 	return &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{{
-		{Text: "Отмена", CallbackData: "x"},
+		{Text: "Отмена", CallbackData: "x:" + metric + ":" + dateISO},
 	}}}
 }
