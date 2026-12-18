@@ -13,6 +13,7 @@ func validEnv() map[string]string {
 	return map[string]string{
 		"BOT_TOKEN":             "123:abc",
 		"TELEGRAM_BOT_USERNAME": "@MMDSadhanabot",
+		"TELEGRAM_API_ENV":      "prod",
 		"PB_URL":                "http://127.0.0.1:8090/",
 		"PB_SUPER_EMAIL":        "root@test.local",
 		"PB_SUPER_PASS":         "secret",
@@ -40,6 +41,46 @@ func TestLoadConfigReadsEveryKey(t *testing.T) {
 	}
 	if cfg.BotUsername != "mmdsadhanabot" {
 		t.Errorf("BotUsername = %q, want the @ stripped and lowercased", cfg.BotUsername)
+	}
+	if cfg.TelegramAPIEnv != "prod" {
+		t.Errorf("TelegramAPIEnv = %q, want prod", cfg.TelegramAPIEnv)
+	}
+}
+
+func TestLoadConfigTelegramAPIEnv(t *testing.T) {
+	env := validEnv()
+	delete(env, "TELEGRAM_API_ENV")
+	cfg, err := LoadConfig(getenvFrom(env))
+	if err != nil {
+		t.Fatalf("empty TELEGRAM_API_ENV must default to prod: %v", err)
+	}
+	if cfg.TelegramAPIEnv != "prod" {
+		t.Errorf("default TelegramAPIEnv = %q, want prod", cfg.TelegramAPIEnv)
+	}
+
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{"test", "test"},
+		{" Test ", "test"},
+		{"prod", "prod"},
+	} {
+		env := validEnv()
+		env["TELEGRAM_API_ENV"] = tc.raw
+		cfg, err := LoadConfig(getenvFrom(env))
+		if err != nil {
+			t.Fatalf("TELEGRAM_API_ENV=%q: %v", tc.raw, err)
+		}
+		if cfg.TelegramAPIEnv != tc.want {
+			t.Errorf("TELEGRAM_API_ENV=%q -> %q, want %q", tc.raw, cfg.TelegramAPIEnv, tc.want)
+		}
+	}
+
+	env = validEnv()
+	env["TELEGRAM_API_ENV"] = "staging"
+	if _, err := LoadConfig(getenvFrom(env)); err == nil || !strings.Contains(err.Error(), "TELEGRAM_API_ENV") {
+		t.Fatalf("err = %v, want TELEGRAM_API_ENV error", err)
 	}
 }
 

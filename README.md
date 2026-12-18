@@ -26,23 +26,30 @@ make run
 
 ### Два окружения и два бота
 
-Код и бинарь одни, но боты и токены **разные**: Telegram не даёт двум процессам
-опрашивать одного бота одним токеном (`409 Conflict`), а локальный запуск с
-продовым токеном получал бы сообщения реальных участников.
+Код и бинарь одни, но боты и токены **разные**. Продовый бот — обычный бот в
+Telegram. Тестовый — бот в отдельном **Telegram Test Server** (`/test/`-путь API):
+это полностью раздельные окружения, поэтому username у обоих может совпадать
+(`@mmdsadhanabot`).
 
-| Окружение | Где запуск | `.env` бота | Бот | `TELEGRAM_BOT_USERNAME` в `mms-back/.env` |
+| Окружение | Где запуск | `.env` бота | Telegram API | Бот |
 | --- | --- | --- | --- | --- |
-| Тест | локально на Mac | `repos/mms-bot/.env` | `@mmdsadhanabot` | `mmdsadhanabot` (локальный `mms-back/.env`) |
-| Прод | VPS, systemd | `/opt/mms-bot/.env` | прод-бот из BotFather | имя прод-бота (`/opt/mms-back/.env`) |
+| Тест | локально на Mac | `repos/mms-bot/.env` | `TELEGRAM_API_ENV=test` → `api.telegram.org/bot<token>/test/...` | бот из Test Server, `@mmdsadhanabot` |
+| Прод | VPS, systemd | `/opt/mms-bot/.env` | `TELEGRAM_API_ENV=prod` (или пусто) → обычный API | прод-бот, `@mmdsadhanabot` |
+
+Тестовый бот создаётся в аккаунте Telegram Test Server (Telegram Desktop:
+Settings → Shift+Alt+Right click «Add Account» → «Test Server»; iOS: 10 тапов по
+Settings и т.п.) через `@BotFather` там. Его токен даёт `getMe` только на
+`/test/`-пути; токен обычного бота на `/test/` и наоборот получает `401`.
 
 `TELEGRAM_BOT_USERNAME` в `.env` бота — обязательный ключ: на старте бот
-вызывает `getMe` и сверяет username (регистр и `@` не важны). Несовпадение или
-`401` — процесс завершается до начала polling. Это защищает от перепутанных
-токенов между окружениями. Имя для ссылки `t.me/...` на портале берётся из
-`TELEGRAM_BOT_USERNAME` в `.env` соответствующего `mms-back`.
+вызывает `getMe` в выбранном окружении и сверяет username (регистр и `@` не
+важны). Несовпадение или `401` — процесс завершается до начала polling. Имя для
+ссылки `t.me/...` на портале берётся из `TELEGRAM_BOT_USERNAME` в `.env`
+соответствующего `mms-back`; в обоих окружениях это `mmdsadhanabot`.
 
-`make run` всегда берёт локальный `repos/mms-bot/.env` — это тестовый бот и
-локальный PocketBase. Продовый токен в локальный `.env` не кладём.
+`make run` всегда берёт локальный `repos/mms-bot/.env` — это тестовый бот
+(`TELEGRAM_API_ENV=test`) и локальный PocketBase. Продовый токен в локальный
+`.env` не кладём.
 
 ## Команды
 
@@ -83,14 +90,14 @@ PocketBase можно взять из `/opt/mms-back/.env`, `TELEGRAM_BOT_USERNA
 имя прод-бота):
 
 ```bash
-ssh deploy@46.29.161.180 'umask 077; { grep -E "^(PB_SUPER_EMAIL|PB_SUPER_PASS)=" /opt/mms-back/.env; printf "PB_URL=http://127.0.0.1:8090\nDEFAULT_TZ=Europe/Moscow\nTELEGRAM_BOT_USERNAME=<прод-бот>\nBOT_TOKEN=\n"; } > /opt/mms-bot/.env && chmod 600 /opt/mms-bot/.env'
+ssh deploy@46.29.161.180 'umask 077; { grep -E "^(PB_SUPER_EMAIL|PB_SUPER_PASS)=" /opt/mms-back/.env; printf "PB_URL=http://127.0.0.1:8090\nDEFAULT_TZ=Europe/Moscow\nTELEGRAM_API_ENV=prod\nTELEGRAM_BOT_USERNAME=mmdsadhanabot\nBOT_TOKEN=\n"; } > /opt/mms-bot/.env && chmod 600 /opt/mms-bot/.env'
 ssh -t deploy@46.29.161.180 'nano /opt/mms-bot/.env'   # вписать прод-токен
 ```
 
 Перед выкаткой хуков в `/opt/mms-back/.env` на сервере должна быть
-`TELEGRAM_BOT_USERNAME=<прод-бот>` — иначе портал выдаст ссылку на другого
-бота. `make deploy` перезаписывает только бинарь и юнит, `/opt/mms-bot/.env` не
-трогает.
+`TELEGRAM_BOT_USERNAME=mmdsadhanabot` — имя бота, на которого портал ведёт
+ссылку `t.me/...`. `make deploy` перезаписывает только бинарь и юнит,
+`/opt/mms-bot/.env` не трогает.
 
 Дальше:
 

@@ -24,7 +24,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	telegram, err := bot.New(cfg.BotToken,
+	botOptions := []bot.Option{
 		// Text that matched no command goes to the pending-field handler.
 		bot.WithDefaultHandler(application.onDefault),
 		// Callback prefixes are registered up front; each handler answers its
@@ -32,7 +32,13 @@ func main() {
 		bot.WithCallbackQueryDataHandler("tz:", bot.MatchTypePrefix, application.onTZCallback),
 		bot.WithCallbackQueryDataHandler("f:", bot.MatchTypePrefix, application.onField),
 		bot.WithCallbackQueryDataHandler("x", bot.MatchTypeExact, application.onCancel),
-	)
+	}
+	if cfg.TelegramAPIEnv == "test" {
+		// The whole process talks to the Telegram Test Server: getMe, polling
+		// and every reply go to https://api.telegram.org/bot<token>/test/...
+		botOptions = append(botOptions, bot.UseTestEnvironment())
+	}
+	telegram, err := bot.New(cfg.BotToken, botOptions...)
 	if err != nil {
 		log.Fatalf("telegram: %v", err)
 	}
