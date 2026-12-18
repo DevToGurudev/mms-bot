@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import { loadConfig, normalizeUsername, parseTelegramApiEnv, parseZone, verifyBotUsername } from '../src/config';
+import { localDate, shiftDays, zoneOf } from '../src/dates';
+import { parseInactivityDays, shouldPing } from '../src/inactivity';
+import { claimCode, validCodeFormat } from '../src/link';
+import { cardKeyboard, emptyValues, parseValue, renderCard, mergeValues } from '../src/sadhana';
+
+describe('config', () => {
+  const env = (over: Record<string, string> = {}) => (name: string) => ({
+    BOT_TOKEN: '123:abc',
+    TELEGRAM_BOT_USERNAME: '@mmdsadhanabot',
+    TELEGRAM_API_ENV: 'prod',
+    PB_URL: 'http://127.0.0.1:8090/',
+    PB_SUPER_EMAIL: 'a@b.c',
+    PB_SUPER_PASS: 'secret',
+    DEFAULT_TZ: 'Europe/Moscow',
+    ...over,
+  })[name];
+
+  it('loads config and strips trailing slash', () => {
+    const cfg = loadConfig(env());
+    expect(cfg.pbUrl).toBe('http://127.0.0.1:8090');
+    expect(cfg.botUsername).toBe('mmdsadhanabot');
+    expect(cfg.telegramApiEnv).toBe('prod');
+  });
+
+  it('rejects unknown TELEGRAM_API_ENV and missing keys', () => {
+    expect(() => loadConfig(env({ TELEGRAM_API_ENV: 'staging' }))).toThrow();
+    expect(() => loadConfig(env({ BOT_TOKEN: '' }))).toThrow(/BOT_TOKEN/);
+    expect(parseTelegramApiEnv('test')).toBe('test');
+    expect(parseTelegramApiEnv('')).toBe('prod');
+  });
+
+  it('verifies bot username case-insensitively and strips @', () => {
+    expect(normalizeUsername('@MMDsadhanaBot')).toBe('mmdsadhanabot');
+    expect(() => verifyBotUsername('@mmdsadhanabot', 'mmdsadhanabot')).not.toThrow();
+    expect(() => verifyBotUsername('mmdsadhanabot', 'other')).toThrow();
+  });
+
+  it('validates zones and rejects Local', () => {
+    expect(parseZone('Asia/Kolkata')).toBe('Asia/Kolkata');
+    expect(parseZone('UTC')).toBe('UTC');
+    expect(() => parseZone('Local')).toThrow();
+    expect(() => parseZone('europe/moscow')).toThrow();
+  });
+});
+
+describe('dates', () => {
+  it('computes local dates and shifts calendar days', () => {
+    const at = new Date(Date.UTC(2026, 11, 16, 20, 0));
+    expect(localDate(at, 'Europe/Moscow')).toBe('2026-12-16');
+    expect(localDate(at, 'Asia/Kolkata')).toBe('2026-12-17');
+    expect(shiftDays('2026-12-01', -1)).toBe('2026-11-30');
+    expect(zoneOf('Mars/Olympus', 'Europe/Moscow')).toBe('Europe/Moscow');
+  });
+});
+
+describe('sadhana', () => {
+  it('parses and canonicalises values strictly', () => {
+    expect(parseValue('wake_up_time', '6:05')).toBe('06:05');
+    expect(parseValue('japa_rounds', '16')).toBe('16');
+    expect(parseValue('reading_minutes', '1440')).toBe('1440');
+    expect(() => parseValue('wake_up_time', '630')).toThrow();
+    expect(() => parseValue('wake_up_time', '24:00')).toThrow();
+    expect(() => parseValue('japa_rounds', '101')).toThrow();
+    expect(() => parseValue('reading_minutes', '1441')).toThrow();
+  });
+
+  it('renders a card and keeps other metrics on merge', () => {
+    const values = emptyValues();
+    values.japa_rounds = '5';
+    const merged = mergeValues(values, 'reading_minutes', '45');
+    expect(merged.japa_rounds).toBe('5');
+    expect(merged.reading_minutes).toBe('45');
+    const text = renderCard('2026-12-18', merged);
+    expect(text).toContain('18 декабря');
+    expect(text).toContain('Круги: 5');
+    expect(text).toContain('Чтение: 45 мин');
+    expect(cardKeyboard('2026-12-18').inline_keyboard[0][0].callback_data).toBe(
+      'f:wake_up_time:2026-12-18'
+    );
+  });
+});
+
+describe('link', () => {
+  it('validates code shape before lookup', () => {
+    expect(validCodeFormat('abc123def456')).toBe(true);
+    expect(validCodeFormat("x' || code != ''")).toBe(false);
+  });
+
+  it('refuses a code for another linked account', async () => {
+    const calls: string[] = [];
+    const client = {
+      findLinkByTelegramId: async () => ({ id: 'l1', user: 'u2', telegram_id: '777' }),
+      findCode: async () => ({ id: 'c1', code: 'abc123def456', user: 'u1', expires: '2099-01-01T00:00:00Z' }),
+      deleteCode: async () => { calls.push('delete'); },
+      createLink: async () => { calls.push('create'); return {}; },
+    } as never;
+    const result = await claimCode(client, {
+      code: 'abc123def456', telegramId: '777', telegramUsername: 'v', defaultTZ: 'Europe/Moscow',
+    }, new Date('2026-12-18T10:00:00Z'));
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe('conflict');
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('inactivity', () => {
+  it('pings after N days and respects last ping', () => {
+    expect(shouldPing({ lastFilledDate: '', linkedDate: '2026-12-01', lastPingDate: '', today: '2026-12-08', days: 7 })).toBe(true);
+    expect(shouldPing({ lastFilledDate: '', linkedDate: '2026-12-02', lastPingDate: '', today: '2026-12-08', days: 7 })).toBe(false);
+    expect(shouldPing({ lastFilledDate: '', linkedDate: '2026-12-01', lastPingDate: '2026-12-06', today: '2026-12-08', days: 7 })).toBe(false);
+    expect(shouldPing({ lastFilledDate: '', linkedDate: '2026-12-01', lastPingDate: '', today: '2026-12-08', days: 0 })).toBe(false);
+    expect(parseInactivityDays('0')).toBe(0);
+    expect(parseInactivityDays('366')).toBeNull();
+  });
+});
