@@ -375,3 +375,24 @@ func TestCurrentCancelClearsPending(t *testing.T) {
 		t.Error("matching cancel did not clear pending")
 	}
 }
+
+func TestRefreshCardKeepsTimezoneFooter(t *testing.T) {
+	moscow, _ := time.LoadLocation("Europe/Moscow")
+	today := LocalDate(time.Now(), moscow)
+	pb := &fakePB{
+		link: &Link{ID: "l1", User: "u1", TelegramID: "777", Tz: "Europe/Moscow", CardMessageID: "100", CardDate: today},
+		sadhanaItems: []map[string]any{{
+			"user": "u1", "date": today, "japa_rounds": "5",
+		}},
+	}
+	application, tg, b := newTestApp(t, pb)
+	application.onToday(context.Background(), b, privateUpdate("/today"))
+	edits := tg.callsOf("editMessageText")
+	if len(edits) != 1 {
+		t.Fatalf("edit calls = %d, want 1", len(edits))
+	}
+	text, _ := edits[0]["text"].(string)
+	if !strings.Contains(text, "Часовой пояс: Europe/Moscow") {
+		t.Errorf("card text lost timezone footer: %q", text)
+	}
+}

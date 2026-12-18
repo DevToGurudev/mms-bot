@@ -428,10 +428,11 @@ func (a *app) refreshCard(ctx context.Context, b *bot.Bot, chatID int64, link *L
 	if err != nil {
 		return
 	}
+	text := RenderCard(day, values) + "\n\n" + fmt.Sprintf(msgTzFooter, a.zoneName(link))
 	if _, err := b.EditMessageText(ctx, &bot.EditMessageTextParams{
 		ChatID:      chatID,
 		MessageID:   messageID,
-		Text:        RenderCard(day, values),
+		Text:        text,
 		ReplyMarkup: CardKeyboard(dateISO),
 	}); err != nil && !isNotModified(err) {
 		log.Printf("refresh card %d: %v", messageID, err)
@@ -477,7 +478,7 @@ func (a *app) cardForDay(ctx context.Context, b *bot.Bot, update *models.Update,
 		}
 		dateISO = shifted
 	}
-	a.showCard(ctx, b, chatID, link, dateISO, "")
+	a.showCard(ctx, b, chatID, link, dateISO, fmt.Sprintf(msgTzFooter, a.zoneName(link)))
 }
 
 // onField handles a field button from the day card: it remembers the field
