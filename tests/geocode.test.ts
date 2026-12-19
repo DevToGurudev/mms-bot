@@ -34,6 +34,18 @@ describe('zoneForCity', () => {
     await expect(zoneForCity('Дели', asFetch(fetchImpl))).rejects.toMatchObject({ kind: 'unavailable' });
   });
 
+  it('throws unavailable on bad json', async () => {
+    const fetchImpl = vi.fn(async (_url: Parameters<typeof fetch>[0], _init?: Parameters<typeof fetch>[1]) =>
+      new Response('not json', { status: 200 }));
+    await expect(zoneForCity('Дели', asFetch(fetchImpl))).rejects.toMatchObject({ kind: 'unavailable' });
+  });
+
+  it('throws notfound for an empty city without calling fetch', async () => {
+    const fetchImpl = vi.fn();
+    await expect(zoneForCity('  ', asFetch(fetchImpl))).rejects.toMatchObject({ kind: 'notfound' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('throws notfound when the response zone is invalid', async () => {
     await expect(zoneForCity('Олимп', asFetch(jsonFetch({ results: [{ timezone: 'Mars/Olympus' }] })))).rejects.toMatchObject({ kind: 'notfound' });
   });
@@ -58,6 +70,12 @@ describe('resolveTzArgument', () => {
 
   it('reports notfound for an unknown city', async () => {
     await expect(resolveTzArgument('Абхазия', asFetch(jsonFetch({ results: [] })))).resolves.toEqual({ kind: 'notfound', city: 'Абхазия' });
+  });
+
+  it('reports notfound for an empty argument without calling geocoding', async () => {
+    const fetchImpl = vi.fn();
+    await expect(resolveTzArgument('', asFetch(fetchImpl))).resolves.toEqual({ kind: 'notfound', city: '' });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('reports unavailable when geocoding fails', async () => {
