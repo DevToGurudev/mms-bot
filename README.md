@@ -1,11 +1,11 @@
 # mms-bot
 
-Telegram-бот для садханы портала Madana-mohan sanga на Vercel Functions: TypeScript + grammY, webhook, состояние в PocketBase, напоминания неактивности — cron в `mms-back`.
+Telegram-бот для садханы портала Madana-mohan sanga на Vercel Functions: TypeScript + grammY, webhook, состояние в PocketBase, напоминания неактивности — внешний cron (cron-job.org).
 
 ## Функции Vercel
 
 - `api/webhook.ts` — приём updates Telegram (проверка заголовка `X-Telegram-Bot-Api-Secret-Token` = `TELEGRAM_WEBHOOK_SECRET`); при первом вызове проверяет `getMe` и username (`TELEGRAM_BOT_USERNAME`).
-- `api/cron.ts` — напоминания «давно не заполняли»; вызывается cron'ом `mms-back` с `Authorization: Bearer <CRON_SECRET>`.
+- `api/cron.ts` — напоминания «давно не заполняли»; вызывается внешним кроном (cron-job.org) методом `POST` с `Authorization: Bearer <CRON_SECRET>`.
 
 ## Переменные окружения (Vercel → Settings → Environment Variables)
 
@@ -41,9 +41,19 @@ curl -s "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
   -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
 ```
 
-## Cron в PocketBase (`mms-back`)
+## Cron (cron-job.org)
 
-`pb_hooks/telegram-cron.pb.js` раз в час вызывает `TELEGRAM_CRON_URL` (URL Vercel `/api/cron`) с `TELEGRAM_CRON_SECRET`. В `/opt/mms-back/.env` нужны `TELEGRAM_CRON_URL`, `TELEGRAM_CRON_SECRET`, `TELEGRAM_BOT_USERNAME=mmdsadhanabot`.
+`POST /api/cron` раз в час вызывает внешний крон [cron-job.org](https://cron-job.org) (D110):
+
+- URL: `https://mms-bot-cyan.vercel.app/api/cron`
+- Method: `POST`, тело пустое
+- Header: `Authorization: Bearer <CRON_SECRET>` (значение — `CRON_SECRET` из env Vercel)
+- Расписание: `0 * * * *` (каждый час в :00)
+- Timeout: 30 с (у функции `api/cron.ts` `maxDuration: 30`)
+
+Проверка: без верного Bearer — `401`, с верным — `200 {"ok":true}`. Триггер раньше
+жил в `mms-back` (`cronAdd`), но с VPS недоступны anycast-IP Vercel, в которые
+резолвится `*.vercel.app`; `pb_hooks/telegram-cron.pb.js` удалён.
 
 ## Схема PocketBase
 
