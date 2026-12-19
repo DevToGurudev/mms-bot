@@ -1,6 +1,7 @@
 import { Bot, Context, InlineKeyboard } from 'grammy';
 import type { Config } from './config';
 import { localDate, shiftDays, zoneOf } from './dates';
+import { resolveTzArgument } from './geocode';
 import { checkInactivity, parseInactivityDays } from './inactivity';
 import { claimCode, ClaimReason, unlink } from './link';
 import { PBClient } from './pb';
@@ -32,9 +33,13 @@ export const MSG = {
   noLink: 'Этот Telegram ещё не привязан. Получите ссылку на портале, страница «Мой профиль».',
   nothingToUnlink: 'Нечего отвязывать: этот Telegram не привязан.',
   tzAsk: (zone: string) =>
-    `Часовой пояс: ${zone}\nВыберите другой или отправьте /tz <зона>, например /tz Asia/Dubai.`,
+    `Часовой пояс: ${zone}\nВыберите другой или отправьте /tz <зона или город>, например /tz Asia/Dubai или /tz Дели.`,
   tzSaved: (zone: string) => `Часовой пояс: ${zone}`,
   tzInvalid: 'Неизвестный часовой пояс. Пример: /tz Asia/Dubai. Значение не изменено.',
+  tzCityNotFound: (city: string) =>
+    `Город «${city}» не найден. Проверьте название или укажите зону: /tz Asia/Dubai. Значение не изменено.`,
+  tzGeocodeUnavailable:
+    'Не удалось проверить город — сервис геокодинга недоступен. Попробуйте позже или укажите зону: /tz Asia/Dubai.',
   pbUnavailable: 'PocketBase сейчас недоступен — ничего не сохранено. Повторите позже.',
   pickField: 'Выберите поле на карточке — /today.',
   cancelled: 'Отменено.',
@@ -241,26 +246,28 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
     const link = await linkOf(ctx, chatId, String(ctx.from!.id));
     if (!link) return;
     const current = zoneName(link);
-    const arg = (ctx.match ?? '').trim().split(/\s+/)[0] ?? '';
+    const arg = (ctx.match ?? '').trim();
     if (!arg) {
       await send(ctx, chatId, MSG.tzAsk(current), tzKeyboard(current));
       return;
     }
-    let zone: string;
-    try {
-      zone = (await import('./config')).parseZone(arg);
-    } catch {
-      await send(ctx, chatId, MSG.tzInvalid);
+    const resolution = await resolveTzArgument(arg);
+    if (resolution.kind === 'notfound') {
+      await send(ctx, chatId, MSG.tzCityNotFound(resolution.city));
+      return;
+    }
+    if (resolution.kind === 'unavailable') {
+      await send(ctx, chatId, MSG.tzGeocodeUnavailable);
       return;
     }
     try {
-      await client.updateLink(link.id, { tz: zone });
+      await client.updateLink(link.id, { tz: resolution.zone });
     } catch (err) {
       console.error('update tz:', err);
       await send(ctx, chatId, MSG.pbUnavailable);
       return;
     }
-    await send(ctx, chatId, MSG.tzSaved(zone));
+    await send(ctx, chatId, MSG.tzSaved(resolution.zone));
   });
 
   bot.callbackQuery(/^tz:/, async (ctx) => {

@@ -7,6 +7,13 @@ Telegram-бот для садханы портала Madana-mohan sanga на Ver
 - `api/webhook.ts` — приём updates Telegram (проверка заголовка `X-Telegram-Bot-Api-Secret-Token` = `TELEGRAM_WEBHOOK_SECRET`); при первом вызове проверяет `getMe` и username (`TELEGRAM_BOT_USERNAME`).
 - `api/cron.ts` — напоминания «давно не заполняли»; вызывается внешним кроном (cron-job.org) методом `POST` с `Authorization: Bearer <CRON_SECRET>`.
 
+## Таймзона по городу
+
+`/tz <город>` (например `/tz Дели`) определяет IANA-таймзону через геокодинг
+Open-Meteo и сохраняет её в `telegram_links.tz`. `/tz <зона>` (например
+`/tz Asia/Dubai`) работает как раньше. При недоступности геокодинга зона не
+меняется. Геокодинг: powered by Open-Meteo.com.
+
 ## Переменные окружения (Vercel → Settings → Environment Variables)
 
 ```
