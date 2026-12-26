@@ -1,15 +1,16 @@
 import { Bot, Context, InlineKeyboard } from 'grammy';
 import type { Config } from './config';
-import { localDate, shiftDays, zoneOf } from './dates';
+import { localDate, localTime, shiftDays, zoneOf } from './dates';
 import { resolveTzArgument } from './geocode';
 import { checkInactivity, parseInactivityDays } from './inactivity';
 import { claimCode, ClaimReason, unlink } from './link';
 import { PBClient } from './pb';
 import {
-  cancelKeyboard,
+  askKeyboard,
   cardKeyboard,
   emptyValues,
   isMetric,
+  isTimeMetric,
   LABELS,
   mergeValues,
   parseValue,
@@ -431,7 +432,7 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
       const sent = await bot.api.sendMessage(
         chatId,
         MSG.askValue(LABELS[metric]),
-        { reply_markup: cancelInlineKeyboard(metric, dateISO) }
+        { reply_markup: askInlineKeyboard(metric, dateISO) }
       );
       await client.savePending({
         chat_id: String(chatId),
@@ -442,6 +443,90 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
       });
     } catch (err) {
       console.error('field callback:', err);
+      await answer();
+    }
+  });
+
+  bot.callbackQuery(/^n:/, async (ctx) => {
+    if (!ctx.chat || ctx.chat.type !== 'private') { await ctx.answerCallbackQuery(); return; }
+    const data = ctx.callbackQuery.data ?? '';
+    const answer = async (text?: string) => {
+      try {
+        await ctx.answerCallbackQuery(text ? { text } : undefined);
+      } catch (err) {
+        console.error('answer callback:', err);
+      }
+    };
+    try {
+      if (ctx.chat?.type !== 'private' || !ctx.callbackQuery.message) {
+        await answer();
+        return;
+      }
+      const parts = data.split(':');
+      if (parts.length !== 3) {
+        await answer(MSG.staleButton);
+        return;
+      }
+      const [, metric, dateISO] = parts;
+      if (!isMetric(metric) || !isTimeMetric(metric)) {
+        await answer(MSG.staleButton);
+        return;
+      }
+      try {
+        shiftDays(dateISO, 0);
+      } catch {
+        await answer(MSG.staleButton);
+        return;
+      }
+      let link;
+      try {
+        link = await client.findLinkByTelegramId(String(ctx.from.id));
+      } catch (err) {
+        console.error('find link for now:', err);
+        await answer(MSG.pbUnavailable);
+        return;
+      }
+      if (!link) {
+        await answer(MSG.noLink);
+        return;
+      }
+      const chatId = ctx.chat.id;
+      let pending;
+      try {
+        pending = await client.findPending(chatId);
+      } catch (err) {
+        console.error('find pending for now:', err);
+        await answer(MSG.pbUnavailable);
+        return;
+      }
+      if (
+        !pending ||
+        pending.metric !== metric ||
+        pending.date !== dateISO ||
+        Date.parse(pending.expires) <= now().getTime()
+      ) {
+        await answer(MSG.staleButton);
+        return;
+      }
+      const value = localTime(now(), zoneName(link));
+      try {
+        await client.saveDay(link.user, dateISO, metric, value);
+      } catch (err) {
+        console.error(`save now ${dateISO} ${metric}:`, err);
+        await answer(MSG.pbUnavailable);
+        return;
+      }
+      await client.deletePendingByChat(chatId).catch(() => undefined);
+      const saved = MSG.savedValue(LABELS[metric], value);
+      await answer(saved);
+      if (pending.question_message_id) {
+        await edit(chatId, Number(pending.question_message_id), saved, new InlineKeyboard());
+      } else {
+        await send(ctx, chatId, saved);
+      }
+      await refreshCard(ctx, chatId, link, dateISO);
+    } catch (err) {
+      console.error('now callback:', err);
       await answer();
     }
   });
@@ -545,9 +630,9 @@ function cardInlineKeyboard(dateISO: string): InlineKeyboard {
   return kb;
 }
 
-function cancelInlineKeyboard(metric: Metric, dateISO: string): InlineKeyboard {
+function askInlineKeyboard(metric: Metric, dateISO: string): InlineKeyboard {
   const kb = new InlineKeyboard();
-  cancelKeyboard(metric, dateISO).inline_keyboard[0].forEach((btn) => kb.text(btn.text, btn.callback_data));
+  askKeyboard(metric, dateISO).inline_keyboard[0].forEach((btn) => kb.text(btn.text, btn.callback_data));
   return kb;
 }
 

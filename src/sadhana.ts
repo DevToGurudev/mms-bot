@@ -32,6 +32,12 @@ export function isMetric(value: string): value is Metric {
   return (METRICS as readonly string[]).includes(value);
 }
 
+export const TIME_METRICS = ['wake_up_time', 'rounds_completed_time', 'sleep_time'] as const;
+
+export function isTimeMetric(metric: Metric): boolean {
+  return (TIME_METRICS as readonly string[]).includes(metric);
+}
+
 export function emptyValues(): Values {
   return Object.fromEntries(METRICS.map((m) => [m, ''])) as Values;
 }
@@ -42,7 +48,7 @@ const integerPattern = /^\d{1,4}$/;
 export function parseValue(metric: Metric, raw: string): string {
   const value = raw.trim();
   if (!value) throw new Error('пустое значение');
-  if (metric === 'wake_up_time' || metric === 'rounds_completed_time' || metric === 'sleep_time') {
+  if (isTimeMetric(metric)) {
     const match = timePattern.exec(value);
     if (!match) throw new Error('формат ЧЧ:ММ');
     const hour = Number(match[1]);
@@ -100,8 +106,10 @@ export function cardKeyboard(dateISO: string) {
   return { inline_keyboard: rows };
 }
 
-export function cancelKeyboard(metric: Metric, dateISO: string) {
-  return {
-    inline_keyboard: [[{ text: 'Отмена', callback_data: `x:${metric}:${dateISO}` }]],
-  };
+export function askKeyboard(metric: Metric, dateISO: string) {
+  const cancel = { text: 'Отмена', callback_data: `x:${metric}:${dateISO}` };
+  const buttons = isTimeMetric(metric)
+    ? [{ text: 'Сейчас', callback_data: `n:${metric}:${dateISO}` }, cancel]
+    : [cancel];
+  return { inline_keyboard: [buttons] };
 }

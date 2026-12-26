@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig, normalizeUsername, parseTelegramApiEnv, parseZone, verifyBotUsername } from '../src/config';
-import { localDate, shiftDays, zoneOf } from '../src/dates';
+import { localDate, localTime, shiftDays, zoneOf } from '../src/dates';
 import { parseInactivityDays, shouldPing } from '../src/inactivity';
 import { claimCode, validCodeFormat } from '../src/link';
-import { cardKeyboard, emptyValues, parseValue, renderCard, mergeValues } from '../src/sadhana';
+import { askKeyboard, cardKeyboard, emptyValues, parseValue, renderCard, mergeValues, TIME_METRICS } from '../src/sadhana';
 
 describe('config', () => {
   const env = (over: Record<string, string> = {}) => (name: string) => ({
@@ -53,6 +53,14 @@ describe('dates', () => {
     expect(shiftDays('2026-12-01', -1)).toBe('2026-11-30');
     expect(zoneOf('Mars/Olympus', 'Europe/Moscow')).toBe('Europe/Moscow');
   });
+
+  it('formats local time in the person timezone', () => {
+    const at = new Date('2026-12-26T00:30:00Z');
+    expect(localTime(at, 'Asia/Vladivostok')).toBe('10:30');
+    expect(localTime(at, 'Europe/Moscow')).toBe('03:30');
+    expect(localTime(at, 'UTC')).toBe('00:30');
+    expect(localTime(new Date('2026-12-26T15:05:00Z'), 'Asia/Kolkata')).toBe('20:35');
+  });
 });
 
 describe('sadhana', () => {
@@ -79,6 +87,19 @@ describe('sadhana', () => {
     expect(cardKeyboard('2026-12-18').inline_keyboard[0][0].callback_data).toBe(
       'f:wake_up_time:2026-12-18'
     );
+  });
+
+  it('offers a Now button only for time fields', () => {
+    for (const metric of TIME_METRICS) {
+      const buttons = askKeyboard(metric, '2026-12-18').inline_keyboard[0];
+      expect(buttons.map((b) => b.text)).toEqual(['Сейчас', 'Отмена']);
+      expect(buttons[0].callback_data).toBe(`n:${metric}:2026-12-18`);
+      expect(buttons[1].callback_data).toBe(`x:${metric}:2026-12-18`);
+    }
+    for (const metric of ['japa_rounds', 'reading_minutes', 'lecture_minutes'] as const) {
+      const buttons = askKeyboard(metric, '2026-12-18').inline_keyboard[0];
+      expect(buttons.map((b) => b.text)).toEqual(['Отмена']);
+    }
   });
 });
 
