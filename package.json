@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "dev": "vercel dev"
+    "dev": "tsc -p tsconfig.local.json && node --env-file=.env dist/local.js"
   },
   "dependencies": {
     "@vercel/node": "^3.2.0",

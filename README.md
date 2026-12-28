@@ -44,8 +44,24 @@ cp .env.example .env
 npm install
 npm run typecheck
 npm test
-npm run dev   # vercel dev, затем туннель и setWebhook на /api/webhook
+npm run dev   # tsc в dist/ + node --env-file=.env dist/local.js; стоп — Ctrl+C
 ```
+
+`src/local.ts` поднимает бота через `bot.start()` (long polling на тестовом
+сервере Telegram; grammY сам снимает webhook у этого токена), туннель не нужен.
+В `.env` для этого запуска нужны токен и username бота с тестового сервера
+Telegram ([core.telegram.org/bots/test-servers](https://core.telegram.org/bots/test-servers)):
+`TELEGRAM_API_ENV=test`, а `PB_URL` — локальный PocketBase (по умолчанию
+`http://127.0.0.1:8090` из `.env.example`). Username проверяется через `getMe`
+до старта polling. С токеном прода `npm run dev` запускать нельзя одновременно
+с Vercel: polling снимет продовый webhook. Полная привязка локально: код
+привязки выдаёт портал на том же локальном PocketBase, либо запись
+`telegram_links` с тестовым `telegram_id` заводится вручную в админке PocketBase;
+без привязки `/start` отвечает подсказкой про портал.
+
+В npm-скриптах `vercel dev` не используется: `vercel dev` запускает
+`npm run dev` как dev-команду и падает с `DEV_RECURSIVE_INVOCATION`.
+Webhook-путь проверяется на деплое Vercel (установка webhook — ниже).
 
 ## Установка webhook (после деплоя на Vercel)
 
