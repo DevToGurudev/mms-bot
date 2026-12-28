@@ -83,7 +83,7 @@ describe('sadhana', () => {
     const text = renderCard('2026-12-18', merged);
     expect(text).toContain('18 декабря');
     expect(text).toContain('Общее число кругов: 5');
-    expect(text).toContain('Чтение книг Шрилы Прабхупады, минуты: 45 мин');
+    expect(text).toContain('Чтение книг: 45 мин');
     expect(cardKeyboard('2026-12-18').inline_keyboard[0][0].callback_data).toBe(
       'f:wake_up_time:2026-12-18'
     );

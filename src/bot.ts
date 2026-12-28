@@ -16,7 +16,7 @@ import {
   renderCard,
   type Metric,
 } from './sadhana';
-import { LABELS, MSG } from './texts';
+import { LABELS, MSG, escapeMarkdown } from './texts';
 
 
 export interface BotDeps {
@@ -495,7 +495,7 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
       }
       await client.deletePendingByChat(chatId).catch(() => undefined);
       const saved = MSG.savedValue(LABELS[metric], value);
-      await answer(saved);
+      await answer(MSG.savedValuePlain(LABELS[metric], value));
       if (pending.question_message_id) {
         await edit(chatId, Number(pending.question_message_id), saved, new InlineKeyboard());
       } else {
@@ -575,7 +575,7 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
     try {
       value = parseValue(pending.metric, ctx.message.text);
     } catch (err) {
-      await send(ctx, chatId, `${LABELS[pending.metric]}: ${(err as Error).message}`);
+      await send(ctx, chatId, `${escapeMarkdown(LABELS[pending.metric])}: ${(err as Error).message}`);
       return;
     }
     try {

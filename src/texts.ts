@@ -3,12 +3,12 @@ import type { Metric } from './sadhana';
 /** Все тексты, которые видит пользователь бота — в одном файле. */
 
 export const LABELS: Record<Metric, string> = {
-  wake_up_time: 'Подъём',
-  japa_rounds: 'Общее число кругов',
-  rounds_completed_time: 'Время окончания 16 кругов',
-  reading_minutes: 'Чтение книг Шрилы Прабхупады, минуты',
-  lecture_minutes: 'Слушание лекций Шрилы Прабхупады, минуты',
-  sleep_time: 'Отбой',
+  wake_up_time: '[UP] Подъём',
+  japa_rounds: '[RN] Общее число кругов',
+  rounds_completed_time: '[EN] Время окончания 16 кругов',
+  reading_minutes: '[PB] Чтение книг',
+  lecture_minutes: '[PL] Слушание лекций',
+  sleep_time: '[DW] Отбой',
 };
 
 export const SHORT_LABELS: Record<Metric, string> = {
@@ -35,9 +35,9 @@ export function cardTitle(day: number, monthName: string): string {
   return `*${day} ${monthName}*`;
 }
 
-/** Экранирование для parse_mode 'Markdown' — только для динамических значений; authored-разметка (*…*) в этом файле не экранируется. */
+/** Экранирование для parse_mode 'Markdown' (legacy): по Bot API экранируются только '_', '*', '`', '['; ']' — обычный символ. Только для динамических значений. */
 export function escapeMarkdown(text: string): string {
-  return text.replace(/([\`*_[\]])/g, '\$1');
+  return text.replace(/([`*_[])/g, '\\$1');
 }
 
 export const ERRORS = {
@@ -77,9 +77,11 @@ export const MSG = {
   pickField: 'Выберите поле на карточке — /today.',
   cancelled: 'Отменено.',
   askValue: (label: string) => `${escapeMarkdown(label)}: отправьте значение.`,
-  fieldSelected: (label: string) => `Поле «${escapeMarkdown(label)}»`,
+  // fieldSelected идёт только в answerCallbackQuery (plain, без parse_mode) — без экранирования.
+  fieldSelected: (label: string) => `Поле «${label}»`,
   savedValue: (label: string, value: string) =>
     `✅ ${escapeMarkdown(label)} ${escapeMarkdown(value)}`,
+  savedValuePlain: (label: string, value: string) => `✅ ${label} ${value}`,
   staleButton: 'Кнопка устарела — откройте /today.',
   settings: (zone: string, reminder: string) =>
     `Настройки:\nЧасовой пояс: ${escapeMarkdown(zone)} — /tz\nНапоминание: ${escapeMarkdown(reminder)} — /inactivity <число>\nОтвязка: /unlink`,

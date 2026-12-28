@@ -74,7 +74,7 @@ export function renderCard(dateISO: string, values: Values): string {
   const [, month, day] = dateISO.split('-').map(Number);
   const lines = [cardTitle(day, MONTHS[month - 1])];
   for (const metric of METRICS) {
-    lines.push(`${LABELS[metric]}: ${cardValue(metric, values[metric])}`);
+    lines.push(`${escapeMarkdown(LABELS[metric])}: ${cardValue(metric, values[metric])}`);
   }
   return lines.join('\n');
 }
