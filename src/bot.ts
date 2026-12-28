@@ -31,7 +31,11 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
 
   const send = async (ctx: Context, chatId: number, text: string, markup?: InlineKeyboard) => {
     try {
-      await bot.api.sendMessage(chatId, text, markup ? { reply_markup: markup } : undefined);
+      await bot.api.sendMessage(
+        chatId,
+        text,
+        markup ? { parse_mode: 'Markdown', reply_markup: markup } : { parse_mode: 'Markdown' }
+      );
     } catch (err) {
       console.error(`send message to ${chatId}:`, err);
     }
@@ -44,7 +48,12 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
     markup?: InlineKeyboard
   ) => {
     try {
-      await bot.api.editMessageText(chatId, messageId, text, markup ? { reply_markup: markup } : undefined);
+      await bot.api.editMessageText(
+        chatId,
+        messageId,
+        text,
+        markup ? { parse_mode: 'Markdown', reply_markup: markup } : { parse_mode: 'Markdown' }
+      );
     } catch (err) {
       if (!isNotModified(err)) console.error(`edit message ${messageId}:`, err);
     }
@@ -87,14 +96,20 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
     const messageId = Number(link.card_message_id ?? '');
     if (link.card_message_id && link.card_date === dateISO && Number.isFinite(messageId)) {
       try {
-        await bot.api.editMessageText(chatId, messageId, text, { reply_markup: keyboard });
+        await bot.api.editMessageText(chatId, messageId, text, {
+          parse_mode: 'Markdown',
+          reply_markup: keyboard,
+        });
         return;
       } catch (err) {
         if (isNotModified(err)) return;
         console.error(`edit card ${messageId}:`, err);
       }
     }
-    const sent = await bot.api.sendMessage(chatId, text, { reply_markup: keyboard });
+    const sent = await bot.api.sendMessage(chatId, text, {
+      parse_mode: 'Markdown',
+      reply_markup: keyboard,
+    });
     link.card_message_id = String(sent.message_id);
     link.card_date = dateISO;
     try {
@@ -394,7 +409,7 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
       const sent = await bot.api.sendMessage(
         chatId,
         MSG.askValue(LABELS[metric]),
-        { reply_markup: askInlineKeyboard(metric, dateISO) }
+        { parse_mode: 'Markdown', reply_markup: askInlineKeyboard(metric, dateISO) }
       );
       await client.savePending({
         chat_id: String(chatId),
@@ -618,7 +633,7 @@ export async function runInactivity(deps: BotDeps): Promise<void> {
     deps.client,
     (deps.now ?? (() => new Date()))(),
     async (chatId, text) => {
-      await bot.api.sendMessage(chatId, text);
+      await bot.api.sendMessage(chatId, text, { parse_mode: 'Markdown' });
     },
     deps.cfg.defaultTZ
   );

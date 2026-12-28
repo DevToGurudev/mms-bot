@@ -8,6 +8,7 @@ import {
   MONTHS,
   SHORT_LABELS,
   cardTitle,
+  escapeMarkdown,
 } from './texts';
 
 export const METRICS = [
@@ -80,8 +81,9 @@ export function renderCard(dateISO: string, values: Values): string {
 
 function cardValue(metric: Metric, value: string): string {
   if (!value) return CARD_EMPTY;
-  if (metric === 'reading_minutes' || metric === 'lecture_minutes') return `${value}${MINUTES_SUFFIX}`;
-  return value;
+  const escaped = escapeMarkdown(value);
+  if (metric === 'reading_minutes' || metric === 'lecture_minutes') return `${escaped}${MINUTES_SUFFIX}`;
+  return escaped;
 }
 
 export function cardKeyboard(dateISO: string) {

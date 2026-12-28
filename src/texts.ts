@@ -4,20 +4,20 @@ import type { Metric } from './sadhana';
 
 export const LABELS: Record<Metric, string> = {
   wake_up_time: 'Подъём',
-  japa_rounds: 'Круги',
-  rounds_completed_time: 'Окончание кругов',
-  reading_minutes: 'Чтение',
-  lecture_minutes: 'Лекция',
-  sleep_time: 'Сон',
+  japa_rounds: 'Общее число кругов',
+  rounds_completed_time: 'Время окончания 16 кругов',
+  reading_minutes: 'Чтение книг Шрилы Прабхупады, минуты',
+  lecture_minutes: 'Слушание лекций Шрилы Прабхупады, минуты',
+  sleep_time: 'Отбой',
 };
 
 export const SHORT_LABELS: Record<Metric, string> = {
-  wake_up_time: 'Подъём',
-  japa_rounds: 'Круги',
-  rounds_completed_time: 'Окончание',
-  reading_minutes: 'Чтение',
-  lecture_minutes: 'Лекция',
-  sleep_time: 'Сон',
+  wake_up_time: 'UP',
+  japa_rounds: 'RN',
+  rounds_completed_time: 'EN',
+  reading_minutes: 'PB',
+  lecture_minutes: 'PL',
+  sleep_time: 'DW',
 };
 
 export const MONTHS = [
@@ -32,9 +32,13 @@ export const CARD_EMPTY = '—';
 export const MINUTES_SUFFIX = ' мин';
 
 export function cardTitle(day: number, monthName: string): string {
-  return `Садхана · ${day} ${monthName}`;
+  return `*${day} ${monthName}*`;
 }
 
+/** Экранирование для parse_mode 'Markdown' — только для динамических значений; authored-разметка (*…*) в этом файле не экранируется. */
+export function escapeMarkdown(text: string): string {
+  return text.replace(/([\`*_[\]])/g, '\$1');
+}
 
 export const ERRORS = {
   emptyValue: 'пустое значение',
@@ -43,7 +47,7 @@ export const ERRORS = {
   integerRange: (max: number) => `целое число от 0 до ${max}`,
 };
 
-export const INACTIVITY_PING = 'Давно не заполняли садхану. Карточка дня — /today.';
+export const INACTIVITY_PING = 'Вы давно не заполняли садхану. Карточка дня — /today.';
 
 export const MSG = {
   startNoLink:
@@ -59,26 +63,26 @@ export const MSG = {
     'Telegram отвязан. Чтобы подключить снова, получите ссылку на портале, страница «Мой профиль».',
   noLink: 'Этот Telegram ещё не привязан. Получите ссылку на портале, страница «Мой профиль».',
   nothingToUnlink: 'Нечего отвязывать: этот Telegram не привязан.',
-  tzFooter: (zone: string) => `Часовой пояс: ${zone} — /tz, если он не ваш.`,
+  tzFooter: (zone: string) => `Часовой пояс: ${escapeMarkdown(zone)}. Для смены – /tz`,
   tzAsk: (zone: string) =>
-    `Часовой пояс: ${zone}\nВыберите другой или отправьте /tz <зона или город>, например /tz Asia/Dubai или /tz Дели.`,
-  tzSaved: (zone: string) => `Часовой пояс: ${zone}`,
+    `Часовой пояс: ${escapeMarkdown(zone)}\nВыберите другой или отправьте /tz <зона или город>, например /tz Asia/Dubai или /tz Дели.`,
+  tzSaved: (zone: string) => `Часовой пояс: ${escapeMarkdown(zone)}`,
   tzInvalid: 'Неизвестный часовой пояс. Пример: /tz Asia/Dubai. Значение не изменено.',
   tzCityNotFound: (city: string) =>
-    `Город «${city}» не найден. Проверьте название или укажите зону: /tz Asia/Dubai. Значение не изменено.`,
+    `Город «${escapeMarkdown(city)}» не найден. Проверьте название или укажите зону: /tz Asia/Dubai. Значение не изменено.`,
   tzGeocodeUnavailable:
     'Не удалось проверить город — сервис геокодинга недоступен. Попробуйте позже или укажите зону: /tz Asia/Dubai.',
   tzChoices: ['Europe/Moscow', 'Asia/Kolkata', 'UTC'],
   pbUnavailable: 'PocketBase сейчас недоступен — ничего не сохранено. Повторите позже.',
   pickField: 'Выберите поле на карточке — /today.',
   cancelled: 'Отменено.',
-  askValue: (label: string) => `${label}: отправьте значение.`,
-  fieldSelected: (label: string) => `Поле «${label}»`,
+  askValue: (label: string) => `${escapeMarkdown(label)}: отправьте значение.`,
+  fieldSelected: (label: string) => `Поле «${escapeMarkdown(label)}»`,
   savedValue: (label: string, value: string) =>
-    `✅ ${label} ${value}`,
+    `✅ ${escapeMarkdown(label)} ${escapeMarkdown(value)}`,
   staleButton: 'Кнопка устарела — откройте /today.',
   settings: (zone: string, reminder: string) =>
-    `Настройки:\nЧасовой пояс: ${zone} — /tz\nНапоминание: ${reminder} — /inactivity <число>\nОтвязка: /unlink`,
+    `Настройки:\nЧасовой пояс: ${escapeMarkdown(zone)} — /tz\nНапоминание: ${escapeMarkdown(reminder)} — /inactivity <число>\nОтвязка: /unlink`,
   inactivityDays: (days: number) => `${days} дн. без записи`,
   inactivityOff: 'выключено',
   inactivitySaved: (days: number) => `Напоминание: ${days} дн. без записи.`,
