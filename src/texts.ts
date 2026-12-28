@@ -35,7 +35,6 @@ export function cardTitle(day: number, monthName: string): string {
   return `*${day} ${monthName}*`;
 }
 
-/** Экранирование для parse_mode 'Markdown' (legacy): по Bot API экранируются только '_', '*', '`', '['; ']' — обычный символ. Только для динамических значений. */
 export function escapeMarkdown(text: string): string {
   return text.replace(/([`*_[])/g, '\\$1');
 }

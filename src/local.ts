@@ -4,8 +4,7 @@ import { createBot } from './bot';
 import { PBClient } from './pb';
 
 /**
- * Локальный запуск без webhook: long polling (bot.start() сам снимает webhook).
- * Переменные окружения подхватываются node --env-file=.env в скрипте dev;
+ * Локальный запуск
  * для тестового окружения Telegram в .env нужен TELEGRAM_API_ENV=test и токен тест-бота.
  */
 async function main(): Promise<void> {

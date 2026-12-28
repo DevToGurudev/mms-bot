@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "dev": "tsc -p tsconfig.local.json && node --env-file=.env dist/local.js"
+    "dev": "tsx watch --env-file=.env src/local.ts"
   },
   "dependencies": {
     "@vercel/node": "^3.2.0",
@@ -14,6 +14,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.8.0",
     "vitest": "^2.1.0"
   }

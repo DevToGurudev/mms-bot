@@ -44,7 +44,7 @@ cp .env.example .env
 npm install
 npm run typecheck
 npm test
-npm run dev   # tsc в dist/ + node --env-file=.env dist/local.js; стоп — Ctrl+C
+npm run dev
 ```
 
 `src/local.ts` поднимает бота через `bot.start()` (long polling на тестовом
