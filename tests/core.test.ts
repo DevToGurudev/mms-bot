@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig, normalizeUsername, parseTelegramApiEnv, parseZone, verifyBotUsername } from '../src/config';
-import { localDate, localTime, shiftDays, zoneOf } from '../src/dates';
+import { isEditableDate, localDate, localTime, shiftDays, zoneOf } from '../src/dates';
 import { parseInactivityDays, shouldPing } from '../src/inactivity';
 import { claimCode, validCodeFormat } from '../src/link';
 import { askKeyboard, cardKeyboard, emptyValues, parseValue, renderCard, mergeValues, TIME_METRICS } from '../src/sadhana';
@@ -52,6 +52,16 @@ describe('dates', () => {
     expect(localDate(at, 'Asia/Kolkata')).toBe('2026-12-17');
     expect(shiftDays('2026-12-01', -1)).toBe('2026-11-30');
     expect(zoneOf('Mars/Olympus', 'Europe/Moscow')).toBe('Europe/Moscow');
+  });
+
+  it('allows editing only today and yesterday card dates', () => {
+    expect(isEditableDate('2026-12-28', '2026-12-28')).toBe(true);
+    expect(isEditableDate('2026-12-27', '2026-12-28')).toBe(true);
+    // reported bug: a card from 2026-12-26 tapped on 2026-12-28 saved into the 26th
+    expect(isEditableDate('2026-12-26', '2026-12-28')).toBe(false);
+    expect(isEditableDate('2026-12-29', '2026-12-28')).toBe(false);
+    expect(isEditableDate('2026-11-30', '2026-12-01')).toBe(true);
+    expect(isEditableDate('2026-10-31', '2026-12-01')).toBe(false);
   });
 
   it('formats local time in the person timezone', () => {

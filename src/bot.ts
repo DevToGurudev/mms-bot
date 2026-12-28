@@ -1,6 +1,6 @@
 import { Bot, Context, InlineKeyboard } from 'grammy';
 import type { Config } from './config';
-import { localDate, localTime, shiftDays, zoneOf } from './dates';
+import { isEditableDate, localDate, localTime, shiftDays, zoneOf } from './dates';
 import { resolveTzArgument } from './geocode';
 import { checkInactivity, parseInactivityDays } from './inactivity';
 import { claimCode, ClaimReason, unlink } from './link';
@@ -383,6 +383,10 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
         await answer(MSG.noLink);
         return;
       }
+      if (!isEditableDate(dateISO, localDate(now(), zoneName(link)))) {
+        await answer(MSG.staleButton);
+        return;
+      }
       const chatId = ctx.chat.id;
       try {
         const old = await client.findPending(chatId);
@@ -465,6 +469,10 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
       }
       if (!link) {
         await answer(MSG.noLink);
+        return;
+      }
+      if (!isEditableDate(dateISO, localDate(now(), zoneName(link)))) {
+        await answer(MSG.staleButton);
         return;
       }
       const chatId = ctx.chat.id;

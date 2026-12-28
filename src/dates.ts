@@ -36,6 +36,11 @@ export function shiftDays(dateISO: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** Карточки старше вчерашнего дня — устаревшие: их кнопки не должны писать в прошлое. */
+export function isEditableDate(dateISO: string, todayISO: string): boolean {
+  return dateISO === todayISO || dateISO === shiftDays(todayISO, -1);
+}
+
 export function zoneOf(stored: string, fallback: string): string {
   for (const candidate of [stored, fallback]) {
     if (!candidate) continue;
