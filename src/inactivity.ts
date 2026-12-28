@@ -1,5 +1,6 @@
 import { localDate, parseISODate, zoneOf } from './dates';
 import type { PBClient, Link } from './pb';
+import { INACTIVITY_PING } from './texts';
 
 export interface PingInput {
   lastFilledDate: string;
@@ -85,7 +86,7 @@ export async function checkInactivity(
       continue;
     }
     try {
-      await send(chatId, msgInactivity);
+      await send(chatId, INACTIVITY_PING);
     } catch (err) {
       console.error(`inactivity: send to ${chatId}:`, err);
     }
@@ -97,6 +98,6 @@ export async function checkInactivity(
   }
 }
 
-export const msgInactivity = 'Давно не заполняли садхану. Карточка дня — /today.';
+export const msgInactivity = INACTIVITY_PING;
 
 export type { Link };

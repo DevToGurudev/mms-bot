@@ -11,51 +11,13 @@ import {
   emptyValues,
   isMetric,
   isTimeMetric,
-  LABELS,
   mergeValues,
   parseValue,
   renderCard,
   type Metric,
 } from './sadhana';
+import { LABELS, MSG } from './texts';
 
-export const MSG = {
-  startNoLink:
-    'Чтобы подключить аккаунт, откройте портал, страницу «Мой профиль» и нажмите «Подключить Telegram» — бот получит одноразовую ссылку.',
-  conflict:
-    'Этот Telegram уже привязан к другому аккаунту. Сначала отвяжите его командой /unlink под текущим аккаунтом.',
-  accountLinked:
-    'Этот аккаунт уже привязан к другому Telegram. Отвяжите его на портале или командой /unlink в старом Telegram, затем получите новый код.',
-  privateOnly: 'Бот работает только в личных сообщениях.',
-  badCode:
-    'Код недействителен или истёк. Получите новый на странице «Мой профиль» на портале.',
-  tzFooter: (zone: string) => `Часовой пояс: ${zone} — /tz, если он не ваш.`,
-  unlinked:
-    'Telegram отвязан. Чтобы подключить снова, получите ссылку на портале, страница «Мой профиль».',
-  noLink: 'Этот Telegram ещё не привязан. Получите ссылку на портале, страница «Мой профиль».',
-  nothingToUnlink: 'Нечего отвязывать: этот Telegram не привязан.',
-  tzAsk: (zone: string) =>
-    `Часовой пояс: ${zone}\nВыберите другой или отправьте /tz <зона или город>, например /tz Asia/Dubai или /tz Дели.`,
-  tzSaved: (zone: string) => `Часовой пояс: ${zone}`,
-  tzInvalid: 'Неизвестный часовой пояс. Пример: /tz Asia/Dubai. Значение не изменено.',
-  tzCityNotFound: (city: string) =>
-    `Город «${city}» не найден. Проверьте название или укажите зону: /tz Asia/Dubai. Значение не изменено.`,
-  tzGeocodeUnavailable:
-    'Не удалось проверить город — сервис геокодинга недоступен. Попробуйте позже или укажите зону: /tz Asia/Dubai.',
-  pbUnavailable: 'PocketBase сейчас недоступен — ничего не сохранено. Повторите позже.',
-  pickField: 'Выберите поле на карточке — /today.',
-  cancelled: 'Отменено.',
-  askValue: (label: string) => `${label}: отправьте значение.`,
-  savedValue: (label: string, value: string) => `✅ ${label} ${value}`,
-  staleButton: 'Кнопка устарела — откройте /today.',
-  settings: (zone: string, reminder: string) =>
-    `Настройки:\nЧасовой пояс: ${zone} — /tz\nНапоминание: ${reminder} — /inactivity <число>\nОтвязка: /unlink`,
-  inactivityDays: (days: number) => `${days} дн. без записи`,
-  inactivityOff: 'выключено',
-  inactivitySaved: (days: number) => `Напоминание: ${days} дн. без записи.`,
-  inactivityUsage: 'Укажите число дней от 0 до 365: /inactivity 7. 0 — выключить.',
-  inactivityDisabled: 'Напоминание выключено.',
-  tzChoices: ['Europe/Moscow', 'Asia/Kolkata', 'UTC'],
-};
 
 export interface BotDeps {
   cfg: Config;
@@ -428,7 +390,7 @@ export function createBot(deps: BotDeps, bot: Bot<Context>): Bot<Context> {
         await answer(MSG.pbUnavailable);
         return;
       }
-      await answer(`Поле «${LABELS[metric]}»`);
+      await answer(MSG.fieldSelected(LABELS[metric]));
       const sent = await bot.api.sendMessage(
         chatId,
         MSG.askValue(LABELS[metric]),
