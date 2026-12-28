@@ -1,4 +1,6 @@
+import type { CardMap } from './cards';
 import type { Config } from './config';
+import type { PendingKind } from './pending';
 import { emptyValues, type Metric, type Values } from './sadhana';
 
 export interface Link {
@@ -11,6 +13,7 @@ export interface Link {
   last_inactivity_ping?: string;
   card_message_id?: string;
   card_date?: string;
+  cards?: CardMap;
   created?: string;
 }
 
@@ -23,8 +26,9 @@ export interface LinkCode {
 
 export interface Pending {
   chat_id: string;
-  metric: Metric;
-  date: string;
+  kind?: PendingKind;
+  metric?: Metric;
+  date?: string;
   expires: string;
   question_message_id?: string;
 }
@@ -234,16 +238,23 @@ export class PBClient {
   }
 
   async savePending(pending: Pending): Promise<void> {
+    const body = {
+      ...pending,
+      kind: pending.kind ?? 'field',
+      metric: pending.metric ?? '',
+      date: pending.date ?? '',
+      question_message_id: pending.question_message_id ?? '',
+    };
     const existing = await this.findPending(Number(pending.chat_id));
     if (existing) {
       await this.superRequest(
         'PATCH',
         `/api/collections/telegram_pending/records/${encodeURIComponent(existing.id ?? '')}`,
-        pending
+        body
       );
       return;
     }
-    await this.superRequest('POST', '/api/collections/telegram_pending/records', pending);
+    await this.superRequest('POST', '/api/collections/telegram_pending/records', body);
   }
 
   async findPending(chatId: number): Promise<(Pending & { id?: string }) | null> {

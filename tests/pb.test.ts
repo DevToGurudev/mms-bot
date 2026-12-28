@@ -90,4 +90,29 @@ describe('PBClient', () => {
     await client.deletePendingIf(42, 'japa_rounds', '2026-12-16');
     expect(await client.findPending(42)).toBeNull();
   });
+
+  it('clears stale field data when switching pending kind', async () => {
+    setupAuth();
+    let record: any = null;
+    routes['GET /api/collections/telegram_pending/records'] = () => ({
+      status: 200, body: { page: 1, perPage: 1, totalItems: record ? 1 : 0, items: record ? [record] : [] },
+    });
+    routes['POST /api/collections/telegram_pending/records'] = (r) => { record = { id: 'p1', ...r.body }; return { status: 200, body: record }; };
+    routes['PATCH /api/collections/telegram_pending/records/p1'] = (r) => { record = { ...record, ...r.body }; return { status: 200, body: record }; };
+    const client = makeClient();
+    await client.savePending({
+      chat_id: '42',
+      kind: 'field',
+      metric: 'japa_rounds',
+      date: '2026-12-16',
+      expires: '2099-01-01T00:00:00Z',
+      question_message_id: '99',
+    });
+    await client.savePending({ chat_id: '42', kind: 'tz', expires: '2099-01-01T00:00:00Z' });
+    const pending = await client.findPending(42);
+    expect(pending?.kind).toBe('tz');
+    expect(pending?.metric).toBe('');
+    expect(pending?.date).toBe('');
+    expect(pending?.question_message_id).toBe('');
+  });
 });

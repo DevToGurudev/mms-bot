@@ -28,11 +28,20 @@ export const MONTHS = [
 export const BUTTON_CANCEL = 'Отмена';
 export const BUTTON_NOW = 'Сейчас';
 
+export const VALUE_HINTS: Record<Metric, string> = {
+  wake_up_time: ', например 06:30',
+  japa_rounds: ', например 16',
+  rounds_completed_time: ', например 08:15',
+  reading_minutes: ', например 30',
+  lecture_minutes: ', например 30',
+  sleep_time: ', например 22:00',
+};
+
 export const CARD_EMPTY = '—';
 export const MINUTES_SUFFIX = ' мин';
 
 export function cardTitle(day: number, monthName: string): string {
-  return `*${day} ${monthName}*`;
+  return `*${day} ${monthName}*\n`;
 }
 
 export function escapeMarkdown(text: string): string {
@@ -72,6 +81,19 @@ export const MSG = {
   tzGeocodeUnavailable:
     'Не удалось проверить город — сервис геокодинга недоступен. Попробуйте позже или укажите зону: /tz Asia/Dubai.',
   tzChoices: ['Europe/Moscow', 'Asia/Kolkata', 'UTC'],
+  cardFooter: (zone: string, days: number) =>
+    `Часовой пояс: ${escapeMarkdown(zone)} — /tz · Напоминание: ${
+      days > 0 ? `${days} дн.` : 'выключено'
+    } — /inactivity`,
+  tzPrompt: 'Отправьте название города следующим сообщением',
+  tzSavedPlain: (zone: string) => `Часовой пояс: ${zone}`,
+  inactivityPrompt: 'Отправьте число дней следующим сообщением (0 — выключить)',
+  settingsScreen: (zone: string, reminder: string) =>
+    `*Настройки*\nЧасовой пояс: ${escapeMarkdown(zone)}\nНапоминание: ${escapeMarkdown(reminder)}`,
+  fieldPrompt: (label: string, hint: string) =>
+    `${escapeMarkdown(label)}: отправьте значение${hint}`,
+  fieldPromptError: (label: string, reason: string) =>
+    `${escapeMarkdown(label)}: ${escapeMarkdown(reason)}`,
   pbUnavailable: 'PocketBase сейчас недоступен — ничего не сохранено. Повторите позже.',
   pickField: 'Выберите поле на карточке — /today.',
   cancelled: 'Отменено.',
